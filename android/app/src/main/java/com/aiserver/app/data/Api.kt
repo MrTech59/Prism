@@ -1,0 +1,142 @@
+package com.aiserver.app.data
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+object Api {
+    private val json = Json { ignoreUnknownKeys = true }
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(300, TimeUnit.SECONDS)
+        .build()
+
+    @Volatile var baseUrl: String = "https://192.168.3.178"
+    @Volatile var token: String = ""
+
+    private fun url(path: String) = baseUrl.trimEnd('/') + path
+
+    private fun authed(path: String): Request.Builder =
+        Request.Builder().url(url(path)).header("Authorization", "Bearer $token")
+
+    private suspend fun execute(req: Request): String = withContext(Dispatchers.IO) {
+        client.newCall(req).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}: $body")
+            body
+        }
+    }
+
+    private inline fun <reified T> decode(s: String): T = json.decodeFromString(s)
+
+    suspend fun health(): Result<Boolean> = withContext(Dispatchers.IO) {
+        try {
+            val resp = client.newCall(Request.Builder().url(url("/health")).build()).execute()
+            resp.use { Result.success(it.isSuccessful) }
+        } catch (e: Exception) {
+            android.util.Log.e("AIClient", "health check failed", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun listModels(): ModelsResponse =
+        decode(execute(authed("/chat/models").get().build()))
+
+    suspend fun listVoices(): VoicesResponse =
+        decode(execute(authed("/voice/voices").get().build()))
+
+    suspend fun listConversations(): List<Conversation> =
+        decode(execute(authed("/conversations").get().build()))
+
+    suspend fun createConversation(): Conversation =
+        decode(execute(authed("/conversations").post("{}".toRequestBody(JSON)).build()))
+
+    suspend fun deleteConversation(id: Int) {
+        execute(authed("/conversations/$id").delete().build())
+    }
+
+    suspend fun listMessages(conversationId: Int): List<Message> =
+        decode(execute(authed("/chat/$conversationId/messages").get().build()))
+
+    suspend fun listUploads(): List<UploadOut> =
+        decode(execute(authed("/uploads").get().build()))
+
+    suspend fun upload(bytes: ByteArray, filename: String, mime: String): UploadOut {
+        val body = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("file", filename, bytes.toRequestBody(mime.toMediaType()))
+            .build()
+        return decode(execute(authed("/uploads").post(body).build()))
+    }
+
+    /** SSE chat stream. [onEvent] receives parsed JSON objects per event. */
+    suspend fun chatStream(request: ChatRequest, onEvent: (JsonObject) -> Unit) =
+        withContext(Dispatchers.IO) {
+            val body = json.encodeToString(request).toRequestBody(JSON)
+            val req = authed("/chat/completions").post(body).build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    throw IOException("HTTP ${resp.code}: ${resp.body?.string()}")
+                }
+                val source = resp.body?.source() ?: throw IOException("Empty stream")
+                var eventData = StringBuilder()
+                while (true) {
+                    val line = source.readUtf8Line() ?: break
+                    if (line.isEmpty()) {
+                        if (eventData.isNotEmpty()) {
+                            val payload = eventData.toString().trim()
+                            if (payload.startsWith("data:")) {
+                                val data = payload.removePrefix("data:").trim()
+                                if (data != "[DONE]") {
+                                    try {
+                                        onEvent(json.parseToJsonElement(data).jsonObject)
+                                    } catch (_: Exception) { /* skip malformed */ }
+                                }
+                            }
+                            eventData = StringBuilder()
+                        }
+                    } else if (line.startsWith("data:")) {
+                        if (eventData.isNotEmpty()) eventData.append('\n')
+                        eventData.append(line)
+                    }
+                }
+            }
+        }
+
+    suspend fun transcribe(bytes: ByteArray, filename: String): String {
+        val body = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("file", filename, bytes.toRequestBody("audio/wav".toMediaType()))
+            .addFormDataPart("language", "en-US")
+            .build()
+        val raw = execute(authed("/voice/transcribe").post(body).build())
+        return json.parseToJsonElement(raw).jsonObject["text"]?.jsonPrimitive?.content ?: ""
+    }
+
+    suspend fun speak(text: String, voice: String?): ByteArray {
+        val payload = json.encodeToString(SpeakRequest(text, voice)).toRequestBody(JSON)
+        val req = authed("/voice/speak").post(payload).build()
+        return withContext(Dispatchers.IO) {
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
+                resp.body?.bytes() ?: throw IOException("Empty audio")
+            }
+        }
+    }
+
+    fun fileUrl(path: String): String =
+        url(path) + "?token=" + java.net.URLEncoder.encode(token, "UTF-8")
+
+    private val JSON = "application/json".toMediaType()
+}

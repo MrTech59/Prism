@@ -1,0 +1,74 @@
+package com.aiserver.app.data
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class Conversation(
+    val id: Int,
+    val title: String,
+    val created_at: String = "",
+    val updated_at: String = "",
+)
+
+@Serializable
+data class AttachmentMeta(
+    val id: Int,
+    val filename: String,
+    val mime: String,
+    val size: Int,
+    val url: String,
+)
+
+@Serializable
+data class Message(
+    val id: Int,
+    val role: String,
+    val content: String,
+    val model: String? = null,
+    val created_at: String = "",
+    val attachments: List<AttachmentMeta> = emptyList(),
+)
+
+@Serializable
+data class ChatRequest(
+    val conversation_id: Int? = null,
+    val message: String,
+    val model: String? = null,
+    val temperature: Float = 0.7f,
+    val stream: Boolean = true,
+    val reasoning_effort: String? = null,
+    val attachments: List<Int> = emptyList(),
+)
+
+@Serializable
+data class ModelEntry(val id: String, val role: String)
+
+@Serializable
+data class ModelsResponse(
+    val default: String,
+    val vision: String? = null,
+    val models: List<ModelEntry>,
+)
+
+@Serializable
+data class UploadOut(
+    val id: Int,
+    val filename: String,
+    val mime: String,
+    val size: Int,
+    val url: String,
+)
+
+@Serializable
+data class VoicesResponse(
+    val voices: List<String> = emptyList(),
+    val default: String = "",
+)
+
+@Serializable
+data class SpeakRequest(val text: String, val voice: String? = null)
+
+/** Bridges the full-screen attachment library back to the chat composer. */
+object AttachmentBus {
+    val picked = kotlinx.coroutines.flow.MutableStateFlow<UploadOut?>(null)
+}

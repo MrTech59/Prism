@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Trust only our mkcert CA for the AI server, and allow plain HTTP there too -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">192.168.3.178</domain>
+        <trust-anchors>
+            <certificates src="@raw/aiserver_ca" />
+        </trust-anchors>
+    </domain-config>
+</network-security-config>

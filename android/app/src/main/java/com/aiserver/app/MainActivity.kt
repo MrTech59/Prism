@@ -20,6 +20,7 @@ import androidx.navigation.navArgument
 import com.aiserver.app.data.Api
 import com.aiserver.app.ui.ChatScreen
 import com.aiserver.app.ui.ConversationsScreen
+import com.aiserver.app.ui.LibraryScreen
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -29,8 +30,8 @@ class MainActivity : ComponentActivity() {
         Api.baseUrl = prefs.getString("base_url", Api.baseUrl) ?: Api.baseUrl
         Api.token = prefs.getString("api_token", "") ?: ""
         setContent {
-            MaterialTheme {
-                Surface(modifier = Modifier.fillMaxSize()) {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     AIApp(prefs)
                 }
             }
@@ -59,6 +60,7 @@ fun AIApp(prefs: android.content.SharedPreferences) {
             ConversationsScreen(
                 onOpen = { id -> nav.navigate("chat/$id") },
                 onNewChat = { id -> nav.navigate("chat/$id") { popUpTo("conversations") } },
+                onLibrary = { nav.navigate("library") },
             )
         }
         composable(
@@ -68,7 +70,14 @@ fun AIApp(prefs: android.content.SharedPreferences) {
             ChatScreen(
                 conversationId = entry.arguments?.getInt("id") ?: 0,
                 onBack = { nav.popBackStack() },
+                onOpenLibrary = { nav.navigate("library_pick") },
             )
+        }
+        composable("library") {
+            com.aiserver.app.ui.LibraryScreen(pickMode = false, onBack = { nav.popBackStack() })
+        }
+        composable("library_pick") {
+            com.aiserver.app.ui.LibraryScreen(pickMode = true, onBack = { nav.popBackStack() })
         }
     }
 }
@@ -120,9 +129,11 @@ fun LoginScreen(onLogin: () -> Unit) {
                 Api.baseUrl = url.trim()
                 Api.token = token.trim()
                 scope.launch {
-                    val ok = Api.health()
-                    busy = false
-                    if (ok) onLogin() else error = "Cannot reach server"
+                    val r = Api.health()
+                    val err = r.exceptionOrNull()
+                    if (err == null && r.getOrDefault(false)) onLogin()
+                    else error = if (err != null) "Cannot reach server: ${err.message ?: "unknown"}"
+                        else "Server reachable but health check failed"
                 }
             },
             modifier = Modifier.fillMaxWidth(),

@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -46,7 +47,7 @@ private val Muted = Color(0xFF8E8E8E)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatScreen(conversationId: Int, onBack: () -> Unit) {
+fun ChatScreen(conversationId: Int, onBack: () -> Unit, onOpenLibrary: () -> Unit) {
     val vm = chatViewModel(conversationId)
     val messages by vm.messages.collectAsState()
     val liveReasoning by vm.liveReasoning.collectAsState()
@@ -61,9 +62,7 @@ fun ChatScreen(conversationId: Int, onBack: () -> Unit) {
     var selectedModel by remember { mutableStateOf<String?>(null) }
     var selectedVoice by remember { mutableStateOf<String?>(null) }
     var autoSpeak by remember { mutableStateOf(false) }
-    var showLibrary by remember { mutableStateOf(false) }
-    var modelMenu by remember { mutableStateOf(false) }
-    var voiceMenu by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
     var micState by remember { mutableStateOf<AudioRecorder?>(null) }
     var recording by remember { mutableStateOf(false) }
 
@@ -75,7 +74,7 @@ fun ChatScreen(conversationId: Int, onBack: () -> Unit) {
         try { models = Api.listModels() } catch (_: Exception) {}
         try { voices = Api.listVoices() } catch (_: Exception) {}
         selectedModel = models?.default
-        selectedVoice = voices?.default?.substringAfterLast('/')?.removeSuffix(".onnx")
+        selectedVoice = voices?.default
     }
 
     // Auto-speak: enqueue sentences as they stream
@@ -92,6 +91,16 @@ fun ChatScreen(conversationId: Int, onBack: () -> Unit) {
                 TtsPlayer.enqueue(liveContent.substring(spokenUpTo), selectedVoice)
             }
             spokenUpTo = 0
+        }
+    }
+
+    // Attachment picked from the full-screen library
+    LaunchedEffect(Unit) {
+        com.aiserver.app.data.AttachmentBus.picked.collect { up ->
+            if (up != null) {
+                pending = pending + up
+                com.aiserver.app.data.AttachmentBus.picked.value = null
+            }
         }
     }
 
@@ -146,44 +155,8 @@ fun ChatScreen(conversationId: Int, onBack: () -> Unit) {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 },
                 actions = {
-                    // Model picker
-                    Box {
-                        TextButton(onClick = { modelMenu = true }) {
-                            Text(models?.let { m ->
-                                m.models.firstOrNull { it.id == selectedModel }?.let { "${it.role}: ${it.id.substringAfter('/').take(18)}" }
-                                    ?: "model"
-                            } ?: "model", fontSize = 12.sp)
-                        }
-                        DropdownMenu(modelMenu, { modelMenu = false }) {
-                            models?.models?.forEach { m ->
-                                DropdownMenuItem(
-                                    text = { Text("${m.role}: ${m.id}", fontSize = 12.sp) },
-                                    onClick = { selectedModel = m.id; modelMenu = false },
-                                )
-                            }
-                        }
-                    }
-                    // Voice picker
-                    if ((voices?.voices?.size ?: 0) > 1) {
-                        Box {
-                            TextButton(onClick = { voiceMenu = true }) {
-                                Text(selectedVoice ?: "voice", fontSize = 12.sp)
-                            }
-                            DropdownMenu(voiceMenu, { voiceMenu = false }) {
-                                voices?.voices?.forEach { v ->
-                                    val name = v.substringAfterLast('/').removeSuffix(".onnx")
-                                    DropdownMenuItem(
-                                        text = { Text(name, fontSize = 12.sp) },
-                                        onClick = { selectedVoice = v; voiceMenu = false },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    // Auto-speak toggle
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("auto", fontSize = 11.sp, color = Muted)
-                        Switch(checked = autoSpeak, onCheckedChange = { autoSpeak = it }, modifier = Modifier.height(24.dp))
+                    IconButton(onClick = { showSettings = true }) {
+                        Icon(Icons.Default.Tune, "Chat settings")
                     }
                 },
             )
@@ -219,7 +192,7 @@ fun ChatScreen(conversationId: Int, onBack: () -> Unit) {
                         IconButton(onClick = { docPicker.launch(arrayOf("*/*")) }) {
                             Icon(Icons.Default.Description, "File")
                         }
-                        IconButton(onClick = { showLibrary = true }) {
+                        IconButton(onClick = onOpenLibrary) {
                             Icon(Icons.Default.Folder, "Library")
                         }
                         OutlinedTextField(
@@ -295,10 +268,17 @@ fun ChatScreen(conversationId: Int, onBack: () -> Unit) {
         }
     }
 
-    if (showLibrary) {
-        LibraryDialog(
-            onDismiss = { showLibrary = false },
-            onPick = { up -> pending = pending + up; showLibrary = false },
+    if (showSettings) {
+        ChatSettingsDialog(
+            models = models,
+            voices = voices,
+            selectedModel = selectedModel,
+            selectedVoice = selectedVoice,
+            autoSpeak = autoSpeak,
+            onModel = { selectedModel = it },
+            onVoice = { selectedVoice = it },
+            onAutoSpeak = { autoSpeak = it },
+            onDismiss = { showSettings = false },
         )
     }
 }
@@ -323,7 +303,18 @@ fun MessageBubble(m: Message, voice: String?) {
                 }
             }
             if (isUser) {
-                Text(m.content, color = Color(0xFFECECEC), fontSize = 15.sp)
+                Surface(
+                    color = BubbleUser,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.align(Alignment.End),
+                ) {
+                    Text(
+                        m.content,
+                        color = Color(0xFFECECEC),
+                        fontSize = 15.sp,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
             } else {
                 MarkdownText(m.content)
                 TextButton(onClick = { TtsPlayer.enqueue(m.content, voice) }) {
@@ -378,37 +369,56 @@ fun AttachmentChip(a: AttachmentMeta) {
 }
 
 @Composable
-fun LibraryDialog(onDismiss: () -> Unit, onPick: (UploadOut) -> Unit) {
-    var items by remember { mutableStateOf<List<UploadOut>>(emptyList()) }
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) {
-        try { items = Api.listUploads() } catch (_: Exception) {}
-    }
+fun ChatSettingsDialog(
+    models: ModelsResponse?,
+    voices: VoicesResponse?,
+    selectedModel: String?,
+    selectedVoice: String?,
+    autoSpeak: Boolean,
+    onModel: (String) -> Unit,
+    onVoice: (String) -> Unit,
+    onAutoSpeak: (Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Attachment Library") },
+        title = { Text("Chat settings") },
         text = {
-            LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                items(items, key = { it.id }) { up ->
-                    ListItem(
-                        headlineContent = { Text(up.filename, fontSize = 13.sp) },
-                        leadingContent = {
-                            if (up.mime.startsWith("image/")) {
-                                AsyncImage(
-                                    model = Api.fileUrl(up.url),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(40.dp).clip(RoundedCornerShape(6.dp)),
-                                )
-                            } else {
-                                Text("📄", fontSize = 20.sp)
-                            }
-                        },
-                        modifier = Modifier.clickable { onPick(up) },
-                    )
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("Model", style = MaterialTheme.typography.labelLarge)
+                models?.models?.forEach { m ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onModel(m.id) },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = selectedModel == m.id, onClick = { onModel(m.id) })
+                        Text("${m.role}: ${m.id}", fontSize = 13.sp)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text("Voice", style = MaterialTheme.typography.labelLarge)
+                voices?.voices?.forEach { v ->
+                    val name = v.substringAfterLast('/').removeSuffix(".onnx")
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onVoice(v) },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = selectedVoice == v, onClick = { onVoice(v) })
+                        Text(name, fontSize = 13.sp)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Auto-speak replies", fontSize = 13.sp)
+                    Switch(checked = autoSpeak, onCheckedChange = onAutoSpeak)
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
     )
 }
 

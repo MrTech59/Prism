@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -18,7 +19,7 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ConversationsScreen(onOpen: (Int) -> Unit, onNewChat: (Int) -> Unit) {
+fun ConversationsScreen(onOpen: (Int) -> Unit, onNewChat: (Int) -> Unit, onLibrary: () -> Unit) {
     var convs by remember { mutableStateOf<List<Conversation>>(emptyList()) }
     val scope = rememberCoroutineScope()
 
@@ -31,7 +32,14 @@ fun ConversationsScreen(onOpen: (Int) -> Unit, onNewChat: (Int) -> Unit) {
 
     Scaffold(
         topBar = {
-            TopAppBar(title = { Text("AI Server") })
+            TopAppBar(
+                title = { Text("AI Server") },
+                actions = {
+                    IconButton(onClick = onLibrary) {
+                        Icon(Icons.Default.Folder, contentDescription = "Attachment library")
+                    }
+                },
+            )
         },
         floatingActionButton = {
             FloatingActionButton(onClick = {
