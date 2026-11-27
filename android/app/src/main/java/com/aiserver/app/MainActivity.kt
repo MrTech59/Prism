@@ -1,0 +1,131 @@
+package com.aiserver.app
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.aiserver.app.data.Api
+import com.aiserver.app.ui.ChatScreen
+import com.aiserver.app.ui.ConversationsScreen
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val prefs = getSharedPreferences("ai_prefs", MODE_PRIVATE)
+        Api.baseUrl = prefs.getString("base_url", Api.baseUrl) ?: Api.baseUrl
+        Api.token = prefs.getString("api_token", "") ?: ""
+        setContent {
+            MaterialTheme {
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    AIApp(prefs)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AIApp(prefs: android.content.SharedPreferences) {
+    var loggedIn by remember { mutableStateOf(Api.token.isNotEmpty()) }
+    val nav = rememberNavController()
+
+    if (!loggedIn) {
+        LoginScreen(onLogin = {
+            prefs.edit()
+                .putString("api_token", Api.token)
+                .putString("base_url", Api.baseUrl)
+                .apply()
+            loggedIn = true
+        })
+        return
+    }
+
+    NavHost(navController = nav, startDestination = "conversations") {
+        composable("conversations") {
+            ConversationsScreen(
+                onOpen = { id -> nav.navigate("chat/$id") },
+                onNewChat = { id -> nav.navigate("chat/$id") { popUpTo("conversations") } },
+            )
+        }
+        composable(
+            "chat/{id}",
+            arguments = listOf(navArgument("id") { type = NavType.IntType }),
+        ) { entry ->
+            ChatScreen(
+                conversationId = entry.arguments?.getInt("id") ?: 0,
+                onBack = { nav.popBackStack() },
+            )
+        }
+    }
+}
+
+@Composable
+fun LoginScreen(onLogin: () -> Unit) {
+    var url by remember { mutableStateOf(Api.baseUrl) }
+    var token by remember { mutableStateOf(Api.token) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("AI Server", style = MaterialTheme.typography.headlineMedium)
+        Spacer(Modifier.height(24.dp))
+        OutlinedTextField(
+            value = url,
+            onValueChange = { url = it },
+            label = { Text("Server URL") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(
+            value = token,
+            onValueChange = { token = it },
+            label = { Text("API token") },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        error?.let {
+            Spacer(Modifier.height(8.dp))
+            Text(it, color = MaterialTheme.colorScheme.error)
+        }
+        Spacer(Modifier.height(16.dp))
+        Button(
+            enabled = !busy && url.isNotBlank() && token.isNotBlank(),
+            onClick = {
+                busy = true
+                error = null
+                Api.baseUrl = url.trim()
+                Api.token = token.trim()
+                scope.launch {
+                    val ok = Api.health()
+                    busy = false
+                    if (ok) onLogin() else error = "Cannot reach server"
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(if (busy) "Connecting…" else "Connect") }
+    }
+}
