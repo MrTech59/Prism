@@ -1,5 +1,6 @@
 import base64
 import json
+import re
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -14,6 +15,13 @@ from ..services import documents, nim
 router = APIRouter(prefix="/chat", tags=["chat"], dependencies=[Depends(require_auth)])
 
 IMAGE_MIMES = {"image/png", "image/jpeg", "image/webp", "image/gif"}
+
+IMAGE_MENTION_RE = re.compile(
+    r"\b(images?|photos?|pictures?|pics?|logos?|diagrams?|charts?|graphs?|"
+    r"screenshots?|attachments?|drawings?|illustrations?|artworks?|"
+    r"paintings?|memes?|icons?|wallpapers?|maps?|scans?|snapshots?)\b",
+    re.IGNORECASE,
+)
 
 
 class ChatRequest(BaseModel):
@@ -88,7 +96,7 @@ def _document_texts(attachment_rows: list) -> str:
     return "\n\n".join(sections)
 
 
-def _get_history(conversation_id: int) -> list[dict]:
+def _get_history(conversation_id: int, include_images: bool = True) -> list[dict]:
     with get_db() as conn:
         rows = conn.execute(
             "SELECT m.id, m.role, m.content, a.id AS att_id, a.filename AS att_filename, "
@@ -111,7 +119,7 @@ def _get_history(conversation_id: int) -> list[dict]:
 
     result = []
     for msg in messages:
-        image_parts = _attachment_parts(msg["atts"])
+        image_parts = _attachment_parts(msg["atts"]) if include_images else []
         doc_text = _document_texts(
             [r for r in msg["atts"] if documents.is_document(r["att_mime"], r["att_filename"])]
         )
@@ -164,25 +172,16 @@ def _link_attachments(message_id: int, attachment_ids: list[int]) -> None:
                 )
 
 
-def _conversation_has_images(conversation_id: int, attachment_ids: list[int]) -> bool:
+def _attachments_have_images(attachment_ids: list[int]) -> bool:
+    if not attachment_ids:
+        return False
     with get_db() as conn:
-        if attachment_ids:
-            placeholders = ",".join("?" * len(attachment_ids))
-            rows = conn.execute(
-                f"SELECT mime FROM attachments WHERE id IN ({placeholders})",
-                attachment_ids,
-            ).fetchall()
-            if any(r["mime"] in IMAGE_MIMES for r in rows):
-                return True
-        row = conn.execute(
-            "SELECT 1 FROM message_attachments ma "
-            "JOIN messages m ON m.id = ma.message_id "
-            "JOIN attachments a ON a.id = ma.attachment_id "
-            "WHERE m.conversation_id = ? AND a.mime IN "
-            "('image/png','image/jpeg','image/webp','image/gif') LIMIT 1",
-            (conversation_id,),
-        ).fetchone()
-        return row is not None
+        placeholders = ",".join("?" * len(attachment_ids))
+        rows = conn.execute(
+            f"SELECT mime FROM attachments WHERE id IN ({placeholders})",
+            attachment_ids,
+        ).fetchall()
+    return any(r["mime"] in IMAGE_MIMES for r in rows)
 
 
 def _validate_attachments(attachment_ids: list[int]) -> None:
@@ -201,13 +200,13 @@ def _validate_attachments(attachment_ids: list[int]) -> None:
 
 
 async def _stream_reply(request: ChatRequest, conversation_id: int):
-    messages = _get_history(conversation_id)
+    include_images = _attachments_have_images(
+        request.attachments
+    ) or bool(IMAGE_MENTION_RE.search(request.message))
+    messages = _get_history(conversation_id, include_images=include_images)
 
     settings = get_settings()
-    model = request.model
-    if _conversation_has_images(conversation_id, request.attachments):
-        # Only the vision model is confirmed multimodal on NIM
-        model = settings.nim_vision_model
+    model = settings.nim_vision_model if include_images else request.model
 
     full_response = ""
     try:

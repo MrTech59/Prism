@@ -50,6 +50,20 @@
   .msg .thumbs img { max-width: 200px; max-height: 200px; border-radius: 8px; border: 1px solid var(--border); cursor: pointer; }
   .file-chip { display: inline-flex; align-items: center; gap: 6px; background: #2a2a2a; border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; font-size: 13px; color: var(--text); }
   #attach-preview .file-chip { position: relative; padding-right: 26px; }
+
+  #lib-btn { background: none; border: 1px solid var(--border); color: var(--text); border-radius: 8px; padding: 4px 10px; cursor: pointer; font-size: 14px; }
+  #lib-btn:hover { background: #333; }
+
+  #lib-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); display: flex; align-items: center; justify-content: center; z-index: 20; }
+  #lib-box { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; width: min(720px, 92vw); max-height: 80vh; display: flex; flex-direction: column; }
+  #lib-header { display: flex; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--border); }
+  #lib-header h3 { flex: 1; font-size: 15px; }
+  #lib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px; padding: 16px; overflow-y: auto; }
+  .lib-item { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; cursor: pointer; background: #222; }
+  .lib-item:hover { border-color: var(--accent); }
+  .lib-item img { width: 100%; height: 90px; object-fit: cover; display: block; background: #111; }
+  .lib-item .lib-name { font-size: 11px; padding: 5px 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+  .lib-item .lib-icon { height: 90px; display: flex; align-items: center; justify-content: center; font-size: 28px; }
   #attach-btn { background: none; border: 1px solid var(--border); color: var(--text); border-radius: 8px; padding: 4px 10px; cursor: pointer; font-size: 14px; }
   #attach-btn:hover { background: #333; }
   #attach-btn:disabled { opacity: 0.4; cursor: default; }
@@ -98,6 +112,16 @@
   </div>
 </div>
 
+<div id="lib-overlay" class="hidden">
+  <div id="lib-box">
+    <div id="lib-header">
+      <h3>Attachment Library</h3>
+      <button class="icon" id="lib-close">✕</button>
+    </div>
+    <div id="lib-grid"></div>
+  </div>
+</div>
+
 <div id="sidebar">
   <header>
     <strong>AI Server</strong>
@@ -120,6 +144,7 @@
       <textarea id="composer" rows="1" placeholder="Message AI Server"></textarea>
       <div id="composer-bar">
         <button class="icon" id="attach-btn" title="Attach image">📎</button>
+        <button class="icon" id="lib-btn" title="Attach from library">🗂️</button>
         <input type="file" id="file-input" accept="image/png,image/jpeg,image/webp,image/gif,.txt,.md,.markdown,.csv,.json,.pdf,.log,.py,.js,.ts,.tsx,.jsx,.html,.htm,.css,.xml,.yaml,.yml,.sql,.env,.ini,.cfg,.sh" multiple hidden>
         <select id="model-select"></select>
         <button id="send-btn">Send</button>
@@ -491,6 +516,65 @@ function renderAttachPreview() {
     };
     div.appendChild(rm);
     box.appendChild(div);
+  }
+}
+
+// ---------- Attachment library ----------
+$('lib-btn').onclick = openLibrary;
+$('lib-close').onclick = () => $('lib-overlay').classList.add('hidden');
+$('lib-overlay').addEventListener('click', (e) => {
+  if (e.target === $('lib-overlay')) $('lib-overlay').classList.add('hidden');
+});
+
+async function openLibrary() {
+  $('lib-overlay').classList.remove('hidden');
+  const grid = $('lib-grid');
+  grid.innerHTML = '<p style="color:var(--muted);padding:16px;">Loading…</p>';
+  try {
+    const items = await (await api('/uploads')).json();
+    grid.innerHTML = '';
+    if (!items.length) {
+      grid.innerHTML = '<p style="color:var(--muted);padding:16px;">No attachments yet — upload something first.</p>';
+      return;
+    }
+    for (const item of items) {
+      const div = document.createElement('div');
+      div.className = 'lib-item';
+      const isImage = (item.mime || '').startsWith('image/');
+      if (isImage) {
+        const img = document.createElement('img');
+        img.src = `${item.url}?token=${encodeURIComponent(state.token)}`;
+        img.loading = 'lazy';
+        div.appendChild(img);
+      } else {
+        const icon = document.createElement('div');
+        icon.className = 'lib-icon';
+        icon.textContent = item.mime === 'application/pdf' ? '📕' : '📄';
+        div.appendChild(icon);
+      }
+      const name = document.createElement('div');
+      name.className = 'lib-name';
+      name.textContent = item.filename;
+      name.title = item.filename;
+      div.appendChild(name);
+      div.onclick = () => {
+        const att = {
+          id: item.id,
+          name: item.filename,
+          mime: item.mime,
+          previewUrl: (item.mime || '').startsWith('image/')
+            ? `${item.url}?token=${encodeURIComponent(state.token)}`
+            : null,
+          uploading: false,
+        };
+        state.pendingAttachments.push(att);
+        renderAttachPreview();
+        $('lib-overlay').classList.add('hidden');
+      };
+      grid.appendChild(div);
+    }
+  } catch (e) {
+    grid.innerHTML = `<p style="color:#f66;padding:16px;">Error: ${e.message}</p>`;
   }
 }
 

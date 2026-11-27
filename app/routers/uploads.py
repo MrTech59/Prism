@@ -30,6 +30,25 @@ def _upload_dir() -> Path:
     return path
 
 
+@router.get("", response_model=list[AttachmentOut])
+def list_uploads(limit: int = 200):
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT id, filename, mime, size FROM attachments ORDER BY id DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+    return [
+        AttachmentOut(
+            id=r["id"],
+            filename=r["filename"],
+            mime=r["mime"],
+            size=r["size"],
+            url=f"/uploads/{r['id']}/file",
+        )
+        for r in rows
+    ]
+
+
 @router.post("", response_model=AttachmentOut, status_code=201)
 async def upload_file(file: UploadFile):
     if file.content_type not in ALLOWED_MIMES and not documents.is_document(
