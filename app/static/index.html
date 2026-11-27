@@ -80,6 +80,12 @@
   .bubble th, .bubble td { border: 1px solid var(--border); padding: 4px 10px; }
   .bubble th { background: #2a2a2a; }
 
+  #mic-btn.recording { background: #c0392b; border-color: #c0392b; color: #fff; animation: pulse 1.2s infinite; }
+  @keyframes pulse { 50% { opacity: 0.6; } }
+  .speak-btn { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 14px; padding: 2px 6px; border-radius: 6px; margin-top: 6px; }
+  .speak-btn:hover { color: var(--text); background: #333; }
+  .speak-btn:disabled { opacity: 0.5; cursor: default; }
+
   /* Composer */
   #composer-wrap { padding: 12px 16px 20px; }
   #composer-inner { max-width: 760px; margin: 0 auto; background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 10px 12px; }
@@ -147,6 +153,7 @@
         <button class="icon" id="lib-btn" title="Attach from library">🗂️</button>
         <input type="file" id="file-input" accept="image/png,image/jpeg,image/webp,image/gif,.txt,.md,.markdown,.csv,.json,.pdf,.log,.py,.js,.ts,.tsx,.jsx,.html,.htm,.css,.xml,.yaml,.yml,.sql,.env,.ini,.cfg,.sh" multiple hidden>
         <select id="model-select"></select>
+        <button class="icon" id="mic-btn" title="Voice input">🎤</button>
         <button id="send-btn">Send</button>
       </div>
     </div>
@@ -327,6 +334,7 @@ function addMessageEl(role, content, idSuffix = '', attachments = []) {
     const div = document.createElement('div');
     div.innerHTML = md(content);
     bubble.appendChild(div);
+    addSpeakBtn(bubble, content);
   } else {
     bubble.appendChild(document.createTextNode(content));
   }
@@ -440,6 +448,7 @@ async function send() {
             thinkingDetails.open = false;
             thinkingDetails.querySelector('summary').textContent = 'Thought process';
           }
+          if (fullText) addSpeakBtn(bubble, fullText);
           await loadConversations(); // refresh title/order
         }
         $('messages').scrollTop = $('messages').scrollHeight;
@@ -584,6 +593,113 @@ function clearPendingAttachments() {
   }
   state.pendingAttachments = [];
   renderAttachPreview();
+}
+
+// ---------- Voice (STT + TTS) ----------
+function addSpeakBtn(container, text) {
+  const btn = document.createElement('button');
+  btn.className = 'speak-btn';
+  btn.textContent = '🔊';
+  btn.title = 'Read aloud';
+  btn.onclick = () => speak(text, btn);
+  container.appendChild(btn);
+}
+
+async function speak(text, btn) {
+  btn.disabled = true;
+  const orig = btn.textContent;
+  btn.textContent = '…';
+  try {
+    const res = await api('/voice/speak', { method: 'POST', body: JSON.stringify({ text }) });
+    const blob = await res.blob();
+    const audio = new Audio(URL.createObjectURL(blob));
+    audio.onended = audio.onerror = () => { btn.textContent = orig; btn.disabled = false; };
+    await audio.play();
+  } catch (e) {
+    btn.textContent = orig;
+    btn.disabled = false;
+    alert(`TTS failed: ${e.message}`);
+  }
+}
+
+let recState = null;
+$('mic-btn').onclick = async () => {
+  if (recState) { stopRecording(); return; }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const source = audioCtx.createMediaStreamSource(stream);
+    const processor = audioCtx.createScriptProcessor(4096, 1, 1);
+    const chunks = [];
+    processor.onaudioprocess = (e) => chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+    source.connect(processor);
+    processor.connect(audioCtx.destination);
+    recState = { stream, audioCtx, source, processor, chunks, sampleRate: audioCtx.sampleRate };
+    $('mic-btn').classList.add('recording');
+    $('mic-btn').textContent = '⏺';
+  } catch (e) {
+    alert(`Microphone access failed: ${e.message}`);
+  }
+};
+
+function stopRecording() {
+  const r = recState;
+  recState = null;
+  $('mic-btn').classList.remove('recording');
+  $('mic-btn').textContent = '🎤';
+  r.processor.disconnect();
+  r.source.disconnect();
+  r.stream.getTracks().forEach(t => t.stop());
+  r.audioCtx.close();
+  const wav = encodeWAV(r.chunks, r.sampleRate);
+  transcribeBlob(wav);
+}
+
+function encodeWAV(chunks, sampleRate) {
+  let length = 0;
+  for (const c of chunks) length += c.length;
+  const buf = new ArrayBuffer(44 + length * 2);
+  const v = new DataView(buf);
+  const ws = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  ws(0, 'RIFF'); v.setUint32(4, 36 + length * 2, true); ws(8, 'WAVE'); ws(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, sampleRate, true); v.setUint32(28, sampleRate * 2, true);
+  v.setUint16(32, 2, true); v.setUint16(34, 16, true); ws(36, 'data'); v.setUint32(40, length * 2, true);
+  let off = 44;
+  for (const c of chunks) {
+    for (let i = 0; i < c.length; i++) {
+      const s = Math.max(-1, Math.min(1, c[i]));
+      v.setInt16(off, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+      off += 2;
+    }
+  }
+  return new Blob([buf], { type: 'audio/wav' });
+}
+
+async function transcribeBlob(wavBlob) {
+  $('mic-btn').textContent = '…';
+  try {
+    const fd = new FormData();
+    fd.append('file', wavBlob, 'speech.wav');
+    const res = await fetch('/voice/transcribe', {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${state.token}` },
+      body: fd,
+    });
+    if (!res.ok) throw new Error(await res.text());
+    const { text } = await res.json();
+    if (text) {
+      composer.value = (composer.value ? composer.value + ' ' : '') + text;
+      autoResize();
+      composer.focus();
+    } else {
+      alert('No speech detected');
+    }
+  } catch (e) {
+    alert(`Transcription failed: ${e.message}`);
+  } finally {
+    $('mic-btn').textContent = '🎤';
+  }
 }
 
 // ---------- Composer UX ----------

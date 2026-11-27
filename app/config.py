@@ -15,6 +15,10 @@ class Settings(BaseSettings):
     port: int = 8080
     database_url: str = "sqlite:///./data/ai_server.db"
     upload_dir: str = "./data/uploads"
+    nim_asr_url: str = "https://1598d209-5e27-4d3c-8079-4751568b1081.invocation.api.nvcf.nvidia.com/v1/audio/transcriptions"
+    nim_asr_language: str = "en-US"
+    tts_enabled: bool = True
+    tts_voice_path: str = "./data/voices/en_US-lessac-medium.onnx"
 
 
 @lru_cache
