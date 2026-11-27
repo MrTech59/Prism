@@ -1,0 +1,312 @@
+import base64
+import json
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+
+from ..auth import require_auth
+from ..config import get_settings
+from ..db import get_db
+from ..services import documents, nim
+
+router = APIRouter(prefix="/chat", tags=["chat"], dependencies=[Depends(require_auth)])
+
+IMAGE_MIMES = {"image/png", "image/jpeg", "image/webp", "image/gif"}
+
+
+class ChatRequest(BaseModel):
+    conversation_id: int | None = None
+    message: str = Field(default="", max_length=100000)
+    model: str | None = None
+    temperature: float = 0.7
+    stream: bool = True
+    reasoning_effort: str | None = None  # e.g. "low" | "medium" | "high" for reasoning models
+    attachments: list[int] = []
+
+
+class AttachmentMeta(BaseModel):
+    id: int
+    filename: str
+    mime: str
+    size: int
+    url: str
+
+
+class MessageOut(BaseModel):
+    id: int
+    role: str
+    content: str
+    model: str | None
+    created_at: str
+    attachments: list[AttachmentMeta] = []
+
+
+@router.get("/models")
+def list_chat_models():
+    settings = get_settings()
+    return {
+        "default": settings.nim_chat_model,
+        "vision": settings.nim_vision_model,
+        "models": [
+            {"id": settings.nim_chat_model, "role": "primary"},
+            {"id": settings.nim_chat_model_secondary, "role": "secondary"},
+        ],
+    }
+
+
+def _attachment_parts(attachment_rows: list) -> list[dict]:
+    parts = []
+    upload_dir = Path(get_settings().upload_dir)
+    for row in attachment_rows:
+        if row["att_mime"] not in IMAGE_MIMES:
+            continue
+        path = upload_dir / row["att_stored"]
+        if not path.exists():
+            continue
+        b64 = base64.b64encode(path.read_bytes()).decode()
+        parts.append({
+            "type": "image_url",
+            "image_url": {"url": f"data:{row['att_mime']};base64,{b64}"},
+        })
+    return parts
+
+
+def _document_texts(attachment_rows: list) -> str:
+    sections = []
+    upload_dir = Path(get_settings().upload_dir)
+    for row in attachment_rows:
+        path = upload_dir / row["att_stored"]
+        if not path.exists():
+            continue
+        text = documents.extract_text(
+            path.read_bytes(), row["att_mime"], row["att_filename"]
+        )
+        if text:
+            sections.append(f"--- Attachment: {row['att_filename']} ---\n{text}")
+    return "\n\n".join(sections)
+
+
+def _get_history(conversation_id: int) -> list[dict]:
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT m.id, m.role, m.content, a.id AS att_id, a.filename AS att_filename, "
+            "a.stored_name AS att_stored, a.mime AS att_mime, a.size AS att_size "
+            "FROM messages m "
+            "LEFT JOIN message_attachments ma ON ma.message_id = m.id "
+            "LEFT JOIN attachments a ON a.id = ma.attachment_id "
+            "WHERE m.conversation_id = ? ORDER BY m.id",
+            (conversation_id,),
+        ).fetchall()
+
+    messages: list[dict] = []
+    current: dict | None = None
+    for row in rows:
+        if current is None or current["_id"] != row["id"]:
+            current = {"_id": row["id"], "role": row["role"], "content": row["content"], "atts": []}
+            messages.append(current)
+        if row["att_id"] is not None:
+            current["atts"].append(row)
+
+    result = []
+    for msg in messages:
+        image_parts = _attachment_parts(msg["atts"])
+        doc_text = _document_texts(
+            [r for r in msg["atts"] if documents.is_document(r["att_mime"], r["att_filename"])]
+        )
+        text = msg["content"]
+        if doc_text:
+            text = (text + "\n\n" if text else "") + doc_text
+        if image_parts:
+            parts = [{"type": "text", "text": text or "(see attached image)"}]
+            parts.extend(image_parts)
+            result.append({"role": msg["role"], "content": parts})
+        else:
+            result.append({"role": msg["role"], "content": text})
+    return result
+
+
+def _save_message(conversation_id: int, role: str, content: str, model: str | None = None) -> int:
+    with get_db() as conn:
+        cur = conn.execute(
+            "INSERT INTO messages (conversation_id, role, content, model) VALUES (?, ?, ?, ?)",
+            (conversation_id, role, content, model),
+        )
+        msg_id = cur.lastrowid
+        conn.execute(
+            "UPDATE conversations SET updated_at = datetime('now') WHERE id = ?",
+            (conversation_id,),
+        )
+        conv = conn.execute(
+            "SELECT title FROM conversations WHERE id = ?", (conversation_id,)
+        ).fetchone()
+        if conv and conv["title"] == "New chat" and role == "user":
+            title = content[:60] + ("..." if len(content) > 60 else "") or "Image chat"
+            conn.execute(
+                "UPDATE conversations SET title = ? WHERE id = ?", (title, conversation_id)
+            )
+    return msg_id
+
+
+def _link_attachments(message_id: int, attachment_ids: list[int]) -> None:
+    if not attachment_ids:
+        return
+    with get_db() as conn:
+        for att_id in attachment_ids:
+            exists = conn.execute(
+                "SELECT 1 FROM attachments WHERE id = ?", (att_id,)
+            ).fetchone()
+            if exists:
+                conn.execute(
+                    "INSERT OR IGNORE INTO message_attachments (message_id, attachment_id) VALUES (?, ?)",
+                    (message_id, att_id),
+                )
+
+
+def _conversation_has_images(conversation_id: int, attachment_ids: list[int]) -> bool:
+    with get_db() as conn:
+        if attachment_ids:
+            placeholders = ",".join("?" * len(attachment_ids))
+            rows = conn.execute(
+                f"SELECT mime FROM attachments WHERE id IN ({placeholders})",
+                attachment_ids,
+            ).fetchall()
+            if any(r["mime"] in IMAGE_MIMES for r in rows):
+                return True
+        row = conn.execute(
+            "SELECT 1 FROM message_attachments ma "
+            "JOIN messages m ON m.id = ma.message_id "
+            "JOIN attachments a ON a.id = ma.attachment_id "
+            "WHERE m.conversation_id = ? AND a.mime IN "
+            "('image/png','image/jpeg','image/webp','image/gif') LIMIT 1",
+            (conversation_id,),
+        ).fetchone()
+        return row is not None
+
+
+def _validate_attachments(attachment_ids: list[int]) -> None:
+    if not attachment_ids:
+        return
+    with get_db() as conn:
+        rows = conn.execute(
+            f"SELECT mime, filename FROM attachments WHERE id IN ({','.join('?' * len(attachment_ids))})",
+            attachment_ids,
+        ).fetchall()
+    if len(rows) != len(set(attachment_ids)):
+        raise HTTPException(status_code=400, detail="Attachment not found")
+    for r in rows:
+        if r["mime"] not in IMAGE_MIMES and not documents.is_document(r["mime"], r["filename"]):
+            raise HTTPException(status_code=400, detail=f"Unsupported attachment type: {r['filename']}")
+
+
+async def _stream_reply(request: ChatRequest, conversation_id: int):
+    messages = _get_history(conversation_id)
+
+    settings = get_settings()
+    model = request.model
+    if _conversation_has_images(conversation_id, request.attachments):
+        # Only the vision model is confirmed multimodal on NIM
+        model = settings.nim_vision_model
+
+    full_response = ""
+    try:
+        async for kind, delta in nim.chat_completion_stream(
+            messages,
+            model=model,
+            temperature=request.temperature,
+            reasoning_effort=request.reasoning_effort,
+        ):
+            if kind == "reasoning":
+                yield f"data: {json.dumps({'reasoning': delta})}\n\n"
+            else:
+                full_response += delta
+                yield f"data: {json.dumps({'delta': delta})}\n\n"
+    except Exception as exc:  # noqa: BLE001 - surface upstream errors to the client
+        yield f"data: {json.dumps({'error': repr(exc)})}\n\n"
+        return
+
+    _save_message(conversation_id, "assistant", full_response, model=model)
+    yield f"data: {json.dumps({'done': True, 'conversation_id': conversation_id})}\n\n"
+
+
+def _resolve_conversation(conversation_id: int | None) -> int:
+    if conversation_id is None:
+        with get_db() as conn:
+            cur = conn.execute("INSERT INTO conversations (title) VALUES ('New chat')")
+            return cur.lastrowid
+    with get_db() as conn:
+        exists = conn.execute(
+            "SELECT 1 FROM conversations WHERE id = ?", (conversation_id,)
+        ).fetchone()
+    if not exists:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return conversation_id
+
+
+@router.post("/completions")
+async def chat(request: ChatRequest):
+    if not request.message.strip() and not request.attachments:
+        raise HTTPException(status_code=400, detail="Message or attachment required")
+    _validate_attachments(request.attachments)
+    conversation_id = _resolve_conversation(request.conversation_id)
+
+    msg_id = _save_message(conversation_id, "user", request.message)
+    _link_attachments(msg_id, request.attachments)
+
+    if request.stream:
+        return StreamingResponse(
+            _stream_reply(request, conversation_id),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+    raise HTTPException(status_code=400, detail="Non-streaming not implemented yet")
+
+
+@router.get("/{conversation_id}/messages", response_model=list[MessageOut])
+def list_messages(conversation_id: int, limit: int = 100):
+    with get_db() as conn:
+        exists = conn.execute(
+            "SELECT 1 FROM conversations WHERE id = ?", (conversation_id,)
+        ).fetchone()
+        if not exists:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        rows = conn.execute(
+            "SELECT id, role, content, model, created_at FROM messages "
+            "WHERE conversation_id = ? ORDER BY id DESC LIMIT ?",
+            (conversation_id, limit),
+        ).fetchall()
+        msg_ids = [r["id"] for r in rows]
+        att_map: dict[int, list[AttachmentMeta]] = {}
+        if msg_ids:
+            placeholders = ",".join("?" * len(msg_ids))
+            att_rows = conn.execute(
+                f"SELECT ma.message_id, a.id, a.filename, a.mime, a.size "
+                f"FROM message_attachments ma JOIN attachments a ON a.id = ma.attachment_id "
+                f"WHERE ma.message_id IN ({placeholders}) ORDER BY a.id",
+                msg_ids,
+            ).fetchall()
+            for ar in att_rows:
+                att_map.setdefault(ar["message_id"], []).append(
+                    AttachmentMeta(
+                        id=ar["id"],
+                        filename=ar["filename"],
+                        mime=ar["mime"],
+                        size=ar["size"],
+                        url=f"/uploads/{ar['id']}/file",
+                    )
+                )
+
+    out = []
+    for r in reversed(rows):
+        out.append(
+            MessageOut(
+                id=r["id"],
+                role=r["role"],
+                content=r["content"],
+                model=r["model"],
+                created_at=r["created_at"],
+                attachments=att_map.get(r["id"], []),
+            )
+        )
+    return out

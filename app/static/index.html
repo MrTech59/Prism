@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Server</title>
+<style>
+  :root {
+    --bg: #212121; --panel: #171717; --msg-user: #2f2f2f; --msg-ai: #2f2f2f;
+    --border: #333; --text: #ececec; --muted: #8e8e8e; --accent: #10a37f;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); height: 100vh; display: flex; }
+
+  /* Sidebar */
+  #sidebar { width: 260px; background: var(--panel); border-right: 1px solid var(--border); display: flex; flex-direction: column; flex-shrink: 0; }
+  #sidebar header { padding: 12px; border-bottom: 1px solid var(--border); display: flex; gap: 8px; align-items: center; }
+  #sidebar header strong { flex: 1; font-size: 14px; }
+  button.icon { background: none; border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 4px 8px; cursor: pointer; font-size: 13px; }
+  button.icon:hover { background: #333; }
+  #conv-list { flex: 1; overflow-y: auto; padding: 8px; }
+  .conv { padding: 8px 10px; border-radius: 6px; cursor: pointer; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .conv:hover { background: #2a2a2a; }
+  .conv.active { background: #333; }
+  #sidebar footer { padding: 10px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); }
+
+  /* Main */
+  #main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  #messages { flex: 1; overflow-y: auto; padding: 24px 0; }
+  .msg { max-width: 760px; margin: 0 auto 20px; padding: 0 16px; display: flex; gap: 12px; }
+  .avatar { width: 28px; height: 28px; border-radius: 50%; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; margin-top: 2px; }
+  .avatar.user { background: #5436da; }
+  .avatar.ai { background: var(--accent); color: #000; }
+  .bubble { flex: 1; min-width: 0; line-height: 1.6; font-size: 15px; white-space: pre-wrap; word-wrap: break-word; }
+  .bubble.reasoning { color: var(--muted); font-size: 13px; border-left: 2px solid var(--border); padding-left: 10px; margin-bottom: 8px; white-space: pre-wrap; }
+  details.thinking { margin-bottom: 8px; }
+  details.thinking summary { cursor: pointer; color: var(--muted); font-size: 13px; user-select: none; }
+  details.thinking summary:hover { color: var(--text); }
+  details.thinking .reasoning-body { color: var(--muted); font-size: 13px; border-left: 2px solid var(--border); padding: 6px 0 6px 10px; margin-top: 6px; white-space: pre-wrap; }
+
+  .shimmer { color: var(--muted); }
+  .shimmer::after { content: ''; animation: dots 1.2s steps(4) infinite; }
+  @keyframes dots { 0% { content: ''; } 25% { content: '.'; } 50% { content: '..'; } 75% { content: '...'; } }
+
+  #attach-preview { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+  .thumb { position: relative; width: 56px; height: 56px; border-radius: 8px; overflow: hidden; border: 1px solid var(--border); }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; }
+  .thumb .rm { position: absolute; top: 2px; right: 2px; background: rgba(0,0,0,0.7); color: #fff; border: none; border-radius: 50%; width: 18px; height: 18px; font-size: 11px; cursor: pointer; line-height: 1; }
+  .msg .thumbs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+  .msg .thumbs img { max-width: 200px; max-height: 200px; border-radius: 8px; border: 1px solid var(--border); cursor: pointer; }
+  .file-chip { display: inline-flex; align-items: center; gap: 6px; background: #2a2a2a; border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; font-size: 13px; color: var(--text); }
+  #attach-preview .file-chip { position: relative; padding-right: 26px; }
+  #attach-btn { background: none; border: 1px solid var(--border); color: var(--text); border-radius: 8px; padding: 4px 10px; cursor: pointer; font-size: 14px; }
+  #attach-btn:hover { background: #333; }
+  #attach-btn:disabled { opacity: 0.4; cursor: default; }
+
+  .bubble pre { background: #0d0d0d; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; overflow-x: auto; margin: 8px 0; }
+  .bubble code { background: #0d0d0d; border-radius: 4px; padding: 1px 5px; font-family: "Cascadia Code", Consolas, monospace; font-size: 0.9em; }
+  .bubble pre code { background: none; padding: 0; }
+  .bubble ul, .bubble ol { padding-left: 22px; margin: 6px 0; }
+  .bubble li { margin: 2px 0; }
+  .bubble h1, .bubble h2, .bubble h3, .bubble h4 { margin: 12px 0 6px; line-height: 1.3; }
+  .bubble h1 { font-size: 1.4em; } .bubble h2 { font-size: 1.25em; } .bubble h3 { font-size: 1.1em; } .bubble h4 { font-size: 1em; }
+  .bubble a { color: #6cb6ff; }
+  .bubble table { border-collapse: collapse; margin: 8px 0; }
+  .bubble th, .bubble td { border: 1px solid var(--border); padding: 4px 10px; }
+  .bubble th { background: #2a2a2a; }
+
+  /* Composer */
+  #composer-wrap { padding: 12px 16px 20px; }
+  #composer-inner { max-width: 760px; margin: 0 auto; background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 10px 12px; }
+  #composer { width: 100%; background: none; border: none; color: var(--text); font-size: 15px; resize: none; outline: none; font-family: inherit; max-height: 200px; }
+  #composer::placeholder { color: var(--muted); }
+  #composer-bar { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+  #model-select { background: #2a2a2a; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 4px 8px; font-size: 13px; }
+  #send-btn { margin-left: auto; background: var(--accent); color: #000; border: none; border-radius: 8px; padding: 6px 16px; font-weight: 600; cursor: pointer; }
+  #send-btn:disabled { opacity: 0.4; cursor: default; }
+
+  /* Login overlay */
+  #login-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); display: flex; align-items: center; justify-content: center; z-index: 10; }
+  #login-box { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 28px; width: 340px; }
+  #login-box h2 { margin-bottom: 16px; font-size: 18px; }
+  #login-box input { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border); background: #2a2a2a; color: var(--text); margin-bottom: 14px; }
+  #login-box button { width: 100%; padding: 10px; border-radius: 8px; border: none; background: var(--accent); color: #000; font-weight: 600; cursor: pointer; }
+  .hidden { display: none !important; }
+
+  #empty-state { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--muted); gap: 8px; }
+  #empty-state h1 { color: var(--text); font-weight: 500; }
+</style>
+</head>
+<body>
+
+<div id="login-overlay">
+  <div id="login-box">
+    <h2>AI Server</h2>
+    <input id="token-input" type="password" placeholder="API token" autocomplete="off">
+    <button id="login-btn">Connect</button>
+  </div>
+</div>
+
+<div id="sidebar">
+  <header>
+    <strong>AI Server</strong>
+    <button class="icon" id="new-chat-btn" title="New chat">+</button>
+  </header>
+  <div id="conv-list"></div>
+  <footer id="conn-status">Not connected</footer>
+</div>
+
+<div id="main">
+  <div id="messages">
+    <div id="empty-state">
+      <h1>AI Server</h1>
+      <p>Start a new chat or pick one from the sidebar.</p>
+    </div>
+  </div>
+  <div id="composer-wrap">
+    <div id="composer-inner">
+      <div id="attach-preview"></div>
+      <textarea id="composer" rows="1" placeholder="Message AI Server"></textarea>
+      <div id="composer-bar">
+        <button class="icon" id="attach-btn" title="Attach image">📎</button>
+        <input type="file" id="file-input" accept="image/png,image/jpeg,image/webp,image/gif,.txt,.md,.markdown,.csv,.json,.pdf,.log,.py,.js,.ts,.tsx,.jsx,.html,.htm,.css,.xml,.yaml,.yml,.sql,.env,.ini,.cfg,.sh" multiple hidden>
+        <select id="model-select"></select>
+        <button id="send-btn">Send</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const state = {
+  token: localStorage.getItem('ai_token') || '',
+  conversations: [],
+  activeId: null,
+  streaming: false,
+  models: [],
+  pendingAttachments: [],  // {id, previewUrl, name}
+};
+
+const $ = (id) => document.getElementById(id);
+
+// ---------- Minimal markdown renderer (XSS-safe: escapes first) ----------
+function md(src) {
+  const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  let text = esc(src);
+  const blocks = [];
+  text = text.replace(/```(\w*)\n?([\s\S]*?)```/g, (m, lang, code) => {
+    blocks.push(`<pre><code>${code.replace(/\n$/, '')}</code></pre>`);
+    return `\u0000${blocks.length - 1}\u0000`;
+  });
+  text = text.replace(/`([^`\n]+)`/g, '<code>$1</code>');
+  text = text.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  text = text.replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
+  text = text.replace(/__([^_]+)__/g, '<strong>$1</strong>');
+  text = text.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  text = text.replace(/^#{1,4}\s+(.+)$/gm, (m, h) => {
+    const level = m.match(/^#+/)[0].length;
+    return `<h${level}>${h}</h${level}>`;
+  });
+  text = text.replace(/((?:^[ \t]*[-*] .+(?:\n|$))+)/gm, m =>
+    '<ul>' + m.trim().split('\n').map(l => '<li>' + l.replace(/^[ \t]*[-*] /, '') + '</li>').join('') + '</ul>');
+  text = text.replace(/\|(.+)\|\n\|[\s:-]+\|\n((?:\|.+\|\n?)+)/g, (m, head, body) => {
+    const th = head.split('|').map(c => `<th>${c.trim()}</th>`).join('');
+    const rows = body.trim().split('\n').map(r =>
+      '<tr>' + r.split('|').filter(c => c.trim() !== '').map(c => `<td>${c.trim()}</td>`).join('') + '</tr>').join('');
+    return `<table><tr>${th}</tr>${rows}</table>`;
+  });
+  text = text.replace(/\n{2,}/g, '<br><br>').replace(/\n/g, '<br>');
+  text = text.replace(/\u0000(\d+)\u0000/g, (m, i) => blocks[+i]);
+  return text;
+}
+
+// ---------- API helpers ----------
+async function api(path, options = {}) {
+  const res = await fetch(path, {
+    ...options,
+    headers: {
+      'Authorization': `Bearer ${state.token}`,
+      'Content-Type': 'application/json',
+      ...(options.headers || {}),
+    },
+  });
+  if (res.status === 401) { showLogin(); throw new Error('Unauthorized'); }
+  if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
+  return res;
+}
+
+// ---------- Auth ----------
+function showLogin() {
+  $('login-overlay').classList.remove('hidden');
+  $('conn-status').textContent = 'Not connected';
+}
+$('login-btn').onclick = async () => {
+  state.token = $('token-input').value.trim();
+  try {
+    await api('/chat/models');
+    localStorage.setItem('ai_token', state.token);
+    $('login-overlay').classList.add('hidden');
+    $('conn-status').textContent = 'Connected';
+    boot();
+  } catch { alert('Invalid token or server unreachable'); }
+};
+$('token-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('login-btn').click(); });
+
+// ---------- Models ----------
+async function loadModels() {
+  const data = await (await api('/chat/models')).json();
+  state.models = data.models;
+  const sel = $('model-select');
+  sel.innerHTML = '';
+  for (const m of data.models) {
+    const opt = document.createElement('option');
+    opt.value = m.id;
+    opt.textContent = `${m.id} (${m.role})`;
+    if (m.id === data.default) opt.selected = true;
+    sel.appendChild(opt);
+  }
+}
+
+// ---------- Conversations ----------
+async function loadConversations() {
+  const convs = await (await api('/conversations')).json();
+  state.conversations = convs;
+  renderConvList();
+}
+
+function renderConvList() {
+  const list = $('conv-list');
+  list.innerHTML = '';
+  for (const c of state.conversations) {
+    const div = document.createElement('div');
+    div.className = 'conv' + (c.id === state.activeId ? ' active' : '');
+    div.textContent = c.title;
+    div.onclick = () => openConversation(c.id);
+    list.appendChild(div);
+  }
+}
+
+$('new-chat-btn').onclick = async () => {
+  const c = await (await api('/conversations', { method: 'POST', body: '{}' })).json();
+  await loadConversations();
+  openConversation(c.id);
+};
+
+async function openConversation(id) {
+  state.activeId = id;
+  renderConvList();
+  const msgs = await (await api(`/chat/${id}/messages`)).json();
+  renderMessages(msgs);
+}
+
+// ---------- Messages ----------
+function renderMessages(msgs) {
+  const wrap = $('messages');
+  wrap.innerHTML = '';
+  if (!msgs.length) { showEmpty(); return; }
+  for (const m of msgs) {
+    const atts = (m.attachments || []).map(a =>
+      (a.mime || '').startsWith('image/')
+        ? { img: `${a.url}?token=${encodeURIComponent(state.token)}` }
+        : { file: a.filename });
+    addMessageEl(m.role, m.content, '', atts);
+  }
+  wrap.scrollTop = wrap.scrollHeight;
+}
+
+function showEmpty() {
+  $('messages').innerHTML = '<div id="empty-state"><h1>AI Server</h1><p>Send a message to start chatting.</p></div>';
+}
+
+function addMessageEl(role, content, idSuffix = '', attachments = []) {
+  const empty = $('empty-state');
+  if (empty) empty.remove();
+  const wrap = $('messages');
+  const msg = document.createElement('div');
+  msg.className = 'msg' + (idSuffix ? ' ' + idSuffix : '');
+  const avatar = document.createElement('div');
+  avatar.className = `avatar ${role === 'user' ? 'user' : 'ai'}`;
+  avatar.textContent = role === 'user' ? 'U' : 'AI';
+  const bubble = document.createElement('div');
+  bubble.className = 'bubble';
+  if (attachments.length) {
+    const thumbs = document.createElement('div');
+    thumbs.className = 'thumbs';
+    for (const att of attachments) {
+      if (att.img) {
+        const img = document.createElement('img');
+        img.src = att.img;
+        img.onclick = () => window.open(att.img, '_blank');
+        thumbs.appendChild(img);
+      } else if (att.file) {
+        const chip = document.createElement('span');
+        chip.className = 'file-chip';
+        chip.textContent = `📄 ${att.file}`;
+        thumbs.appendChild(chip);
+      }
+    }
+    bubble.appendChild(thumbs);
+  }
+  if (role === 'assistant' && content) {
+    const div = document.createElement('div');
+    div.innerHTML = md(content);
+    bubble.appendChild(div);
+  } else {
+    bubble.appendChild(document.createTextNode(content));
+  }
+  msg.appendChild(avatar);
+  msg.appendChild(bubble);
+  wrap.appendChild(msg);
+  wrap.scrollTop = wrap.scrollHeight;
+  return { msg, bubble };
+}
+
+// ---------- Send + stream ----------
+async function send() {
+  const text = $('composer').value.trim();
+  const attachments = state.pendingAttachments.filter(a => a.id !== null);
+  if (state.pendingAttachments.some(a => a.uploading)) {
+    alert('Still uploading attachments, please wait…');
+    return;
+  }
+  if ((!text && !attachments.length) || state.streaming) return;
+  if (!state.activeId) {
+    const c = await (await api('/conversations', { method: 'POST', body: '{}' })).json();
+    state.activeId = c.id;
+    await loadConversations();
+  }
+  $('composer').value = '';
+  autoResize();
+  clearPendingAttachments();
+
+  const sentAttachments = attachments.map(a =>
+    (a.mime || '').startsWith('image/') ? { img: a.previewUrl } : { file: a.name });
+  addMessageEl('user', text, '', sentAttachments);
+
+  // Assistant message: avatar + content column (thinking dropdown + bubble)
+  const empty = $('empty-state');
+  if (empty) empty.remove();
+  const aiMsg = document.createElement('div');
+  aiMsg.className = 'msg streaming';
+  const avatar = document.createElement('div');
+  avatar.className = 'avatar ai';
+  avatar.textContent = 'AI';
+  const contentCol = document.createElement('div');
+  contentCol.style.cssText = 'flex:1;min-width:0;';
+  const bubble = document.createElement('div');
+  bubble.className = 'bubble';
+  const shimmer = document.createElement('span');
+  shimmer.className = 'shimmer';
+  shimmer.textContent = 'Thinking';
+  bubble.appendChild(shimmer);
+  contentCol.appendChild(bubble);
+  aiMsg.appendChild(avatar);
+  aiMsg.appendChild(contentCol);
+  $('messages').appendChild(aiMsg);
+  $('messages').scrollTop = $('messages').scrollHeight;
+
+  let thinkingDetails = null;
+  let thinkingBody = null;
+  let gotContent = false;
+  state.streaming = true;
+  $('send-btn').disabled = true;
+
+  const body = {
+    conversation_id: state.activeId,
+    message: text,
+    model: $('model-select').value,
+    reasoning_effort: 'low',
+    attachments: attachments.map(a => a.id),
+  };
+
+  try {
+    const res = await api('/chat/completions', { method: 'POST', body: JSON.stringify(body) });
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = '';
+    let fullText = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      const events = buf.split('\n\n');
+      buf = events.pop();
+      for (const ev of events) {
+        const line = ev.split('\n').find(l => l.startsWith('data:'));
+        if (!line) continue;
+        let data;
+        try { data = JSON.parse(line.slice(5).trim()); } catch { continue; }
+        if (data.reasoning) {
+          if (!thinkingDetails) {
+            thinkingDetails = document.createElement('details');
+            thinkingDetails.className = 'thinking';
+            thinkingDetails.open = true;
+            const summary = document.createElement('summary');
+            summary.textContent = 'Thinking…';
+            thinkingBody = document.createElement('div');
+            thinkingBody.className = 'reasoning-body';
+            thinkingDetails.appendChild(summary);
+            thinkingDetails.appendChild(thinkingBody);
+            contentCol.insertBefore(thinkingDetails, bubble);
+          }
+          if (shimmer.parentNode) shimmer.remove();
+          thinkingBody.textContent += data.reasoning;
+        } else if (data.delta) {
+          if (!gotContent) { gotContent = true; if (shimmer.parentNode) shimmer.remove(); }
+          fullText += data.delta;
+          bubble.innerHTML = md(fullText);
+        } else if (data.error) {
+          if (shimmer.parentNode) shimmer.remove();
+          bubble.textContent = `Error: ${data.error}`;
+        } else if (data.done) {
+          if (thinkingDetails) {
+            thinkingDetails.open = false;
+            thinkingDetails.querySelector('summary').textContent = 'Thought process';
+          }
+          await loadConversations(); // refresh title/order
+        }
+        $('messages').scrollTop = $('messages').scrollHeight;
+      }
+    }
+  } catch (e) {
+    bubble.textContent = `Error: ${e.message}`;
+  } finally {
+    aiMsg.classList.remove('streaming');
+    if (thinkingDetails) {
+      thinkingDetails.open = false;
+      thinkingDetails.querySelector('summary').textContent = 'Thought process';
+    }
+    if (shimmer.parentNode) shimmer.remove();
+    if (!bubble.textContent.trim() && !thinkingDetails) bubble.textContent = '(empty response)';
+    state.streaming = false;
+    $('send-btn').disabled = false;
+    $('composer').focus();
+  }
+}
+
+// ---------- Attachments ----------
+$('attach-btn').onclick = () => $('file-input').click();
+$('file-input').addEventListener('change', async (e) => {
+  for (const file of e.target.files) {
+    const isImage = (file.type || '').startsWith('image/');
+    const placeholder = { id: null, previewUrl: isImage ? URL.createObjectURL(file) : null, name: file.name, mime: file.type, uploading: true };
+    state.pendingAttachments.push(placeholder);
+    renderAttachPreview();
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await fetch('/uploads', {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${state.token}` },
+        body: fd,
+      });
+      if (!res.ok) throw new Error(await res.text());
+      const meta = await res.json();
+      placeholder.id = meta.id;
+      placeholder.mime = meta.mime || placeholder.mime;
+      placeholder.uploading = false;
+    } catch (err) {
+      state.pendingAttachments = state.pendingAttachments.filter(a => a !== placeholder);
+      alert(`Upload failed: ${err.message}`);
+    }
+    renderAttachPreview();
+  }
+  e.target.value = '';
+});
+
+function renderAttachPreview() {
+  const box = $('attach-preview');
+  box.innerHTML = '';
+  for (const att of state.pendingAttachments) {
+    const div = document.createElement('div');
+    div.className = 'thumb';
+    if (att.previewUrl) {
+      const img = document.createElement('img');
+      img.src = att.previewUrl;
+      div.appendChild(img);
+    } else {
+      div.classList.add('file-chip');
+      div.textContent = `📄 ${att.name}`;
+      div.style.cssText = 'width:auto;height:auto;padding:6px 10px;';
+    }
+    const rm = document.createElement('button');
+    rm.className = 'rm';
+    rm.textContent = '×';
+    rm.onclick = () => {
+      if (att.previewUrl) URL.revokeObjectURL(att.previewUrl);
+      state.pendingAttachments = state.pendingAttachments.filter(a => a !== att);
+      renderAttachPreview();
+    };
+    div.appendChild(rm);
+    box.appendChild(div);
+  }
+}
+
+function clearPendingAttachments() {
+  for (const att of state.pendingAttachments) {
+    if (att.previewUrl) URL.revokeObjectURL(att.previewUrl);
+  }
+  state.pendingAttachments = [];
+  renderAttachPreview();
+}
+
+// ---------- Composer UX ----------
+const composer = $('composer');
+composer.addEventListener('input', autoResize);
+composer.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+});
+function autoResize() {
+  composer.style.height = 'auto';
+  composer.style.height = Math.min(composer.scrollHeight, 200) + 'px';
+}
+$('send-btn').onclick = send;
+
+// ---------- Boot ----------
+async function boot() {
+  try {
+    await loadModels();
+    await loadConversations();
+  } catch (e) {
+    showLogin();
+  }
+}
+if (state.token) {
+  $('token-input').value = state.token;
+  boot();
+} else {
+  showLogin();
+}
+</script>
+</body>
+</html>
