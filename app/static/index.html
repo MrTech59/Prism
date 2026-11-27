@@ -398,6 +398,7 @@ async function send() {
   let thinkingDetails = null;
   let thinkingBody = null;
   let gotContent = false;
+  let spokenUpTo = 0;
   state.streaming = true;
   $('send-btn').disabled = true;
 
@@ -446,6 +447,11 @@ async function send() {
           if (!gotContent) { gotContent = true; if (shimmer.parentNode) shimmer.remove(); }
           fullText += data.delta;
           bubble.innerHTML = md(fullText);
+          if ($('auto-speak').checked) {
+            const { sentences, next } = extractReadySentences(fullText, spokenUpTo);
+            for (const s of sentences) enqueueSpeech(s);
+            spokenUpTo = next;
+          }
         } else if (data.error) {
           if (shimmer.parentNode) shimmer.remove();
           bubble.textContent = `Error: ${data.error}`;
@@ -454,9 +460,10 @@ async function send() {
             thinkingDetails.open = false;
             thinkingDetails.querySelector('summary').textContent = 'Thought process';
           }
-          if (fullText) {
-            addSpeakBtn(bubble, fullText);
-            if ($('auto-speak').checked) speak(fullText);
+          if (fullText) addSpeakBtn(bubble, fullText);
+          if ($('auto-speak').checked) {
+            const rest = fullText.slice(spokenUpTo);
+            if (rest.trim()) enqueueSpeech(rest);
           }
           await loadConversations(); // refresh title/order
         }
@@ -612,6 +619,60 @@ function addSpeakBtn(container, text) {
   btn.title = 'Read aloud';
   btn.onclick = () => speak(text, btn);
   container.appendChild(btn);
+}
+
+// Sentence-level speech queue: clips are fetched and played in order
+const speechQueue = [];
+let speechActive = false;
+
+function enqueueSpeech(text) {
+  const clean = stripMarkdown(text).trim();
+  if (clean) { speechQueue.push(clean); pumpSpeech(); }
+}
+
+async function pumpSpeech() {
+  if (speechActive) return;
+  speechActive = true;
+  while (speechQueue.length) {
+    const text = speechQueue.shift();
+    try { await speakClip(text); } catch (e) { console.warn('TTS clip failed:', e.message); }
+  }
+  speechActive = false;
+}
+
+function speakClip(text) {
+  return (async () => {
+    const res = await api('/voice/speak', {
+      method: 'POST',
+      body: JSON.stringify({ text, voice: $('voice-select').value || null }),
+    });
+    const blob = await res.blob();
+    const audio = new Audio(URL.createObjectURL(blob));
+    await new Promise((resolve) => {
+      audio.onended = audio.onerror = resolve;
+      audio.play();
+    });
+  })();
+}
+
+function stripMarkdown(s) {
+  return s
+    .replace(/```[\s\S]*?```/g, ' code ')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/[*_`#>|]/g, '')
+    .replace(/\s+/g, ' ');
+}
+
+function extractReadySentences(text, from) {
+  const sentences = [];
+  const re = /[^.!?\n]+[.!?]+(?=\s|$)/g;
+  re.lastIndex = from;
+  let m;
+  while ((m = re.exec(text))) {
+    sentences.push(m[0]);
+    from = re.lastIndex;
+  }
+  return { sentences, next: from };
 }
 
 async function speak(text, btn = null) {
