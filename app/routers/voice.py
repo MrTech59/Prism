@@ -13,6 +13,12 @@ MAX_AUDIO_SIZE = 25 * 1024 * 1024  # 25 MB
 
 class SpeakRequest(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
+    voice: str | None = None
+
+
+@router.get("/voices")
+def list_voices():
+    return {"voices": tts.available_voices(), "default": get_settings().tts_voice_path}
 
 
 @router.post("/transcribe")
@@ -35,7 +41,7 @@ def speak(body: SpeakRequest):
     if not settings.tts_enabled:
         raise HTTPException(status_code=503, detail="TTS is disabled")
     try:
-        wav = tts.synthesize_wav(body.text)
+        wav = tts.synthesize_wav(body.text, body.voice)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=500, detail=f"TTS failed: {exc}") from exc
     return Response(content=wav, media_type="audio/wav")

@@ -92,7 +92,7 @@
   #composer { width: 100%; background: none; border: none; color: var(--text); font-size: 15px; resize: none; outline: none; font-family: inherit; max-height: 200px; }
   #composer::placeholder { color: var(--muted); }
   #composer-bar { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
-  #model-select { background: #2a2a2a; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 4px 8px; font-size: 13px; }
+  #model-select, #voice-select { background: #2a2a2a; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 4px 8px; font-size: 13px; }
   #send-btn { margin-left: auto; background: var(--accent); color: #000; border: none; border-radius: 8px; padding: 6px 16px; font-weight: 600; cursor: pointer; }
   #send-btn:disabled { opacity: 0.4; cursor: default; }
 
@@ -153,6 +153,7 @@
         <button class="icon" id="lib-btn" title="Attach from library">🗂️</button>
         <input type="file" id="file-input" accept="image/png,image/jpeg,image/webp,image/gif,.txt,.md,.markdown,.csv,.json,.pdf,.log,.py,.js,.ts,.tsx,.jsx,.html,.htm,.css,.xml,.yaml,.yml,.sql,.env,.ini,.cfg,.sh" multiple hidden>
         <select id="model-select"></select>
+        <select id="voice-select" title="TTS voice"></select>
         <button class="icon" id="mic-btn" title="Voice input">🎤</button>
         <button id="send-btn">Send</button>
       </div>
@@ -610,7 +611,10 @@ async function speak(text, btn) {
   const orig = btn.textContent;
   btn.textContent = '…';
   try {
-    const res = await api('/voice/speak', { method: 'POST', body: JSON.stringify({ text }) });
+    const res = await api('/voice/speak', {
+      method: 'POST',
+      body: JSON.stringify({ text, voice: $('voice-select').value || null }),
+    });
     const blob = await res.blob();
     const audio = new Audio(URL.createObjectURL(blob));
     audio.onended = audio.onerror = () => { btn.textContent = orig; btn.disabled = false; };
@@ -714,10 +718,27 @@ function autoResize() {
 }
 $('send-btn').onclick = send;
 
+async function loadVoices() {
+  try {
+    const data = await (await api('/voice/voices')).json();
+    const sel = $('voice-select');
+    sel.innerHTML = '';
+    const def = (data.default || '').replace(/^.*\//, '').replace(/\.onnx$/, '');
+    for (const v of data.voices) {
+      const opt = document.createElement('option');
+      opt.value = v;
+      opt.textContent = v.replace('en_US-', '').replace('-medium', '');
+      if (v === def) opt.selected = true;
+      sel.appendChild(opt);
+    }
+  } catch { /* TTS optional */ }
+}
+
 // ---------- Boot ----------
 async function boot() {
   try {
     await loadModels();
+    await loadVoices();
     await loadConversations();
   } catch (e) {
     showLogin();
