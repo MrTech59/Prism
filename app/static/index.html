@@ -85,6 +85,8 @@
   .speak-btn { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 14px; padding: 2px 6px; border-radius: 6px; margin-top: 6px; }
   .speak-btn:hover { color: var(--text); background: #333; }
   .speak-btn:disabled { opacity: 0.5; cursor: default; }
+  #auto-speak-wrap { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 4px; cursor: pointer; user-select: none; white-space: nowrap; }
+  #auto-speak-wrap input { accent-color: var(--accent); }
 
   /* Composer */
   #composer-wrap { padding: 12px 16px 20px; }
@@ -154,6 +156,9 @@
         <input type="file" id="file-input" accept="image/png,image/jpeg,image/webp,image/gif,.txt,.md,.markdown,.csv,.json,.pdf,.log,.py,.js,.ts,.tsx,.jsx,.html,.htm,.css,.xml,.yaml,.yml,.sql,.env,.ini,.cfg,.sh" multiple hidden>
         <select id="model-select"></select>
         <select id="voice-select" title="TTS voice"></select>
+        <label id="auto-speak-wrap" title="Read replies aloud automatically">
+          <input type="checkbox" id="auto-speak"> 🔊 auto
+        </label>
         <button class="icon" id="mic-btn" title="Voice input">🎤</button>
         <button id="send-btn">Send</button>
       </div>
@@ -449,7 +454,10 @@ async function send() {
             thinkingDetails.open = false;
             thinkingDetails.querySelector('summary').textContent = 'Thought process';
           }
-          if (fullText) addSpeakBtn(bubble, fullText);
+          if (fullText) {
+            addSpeakBtn(bubble, fullText);
+            if ($('auto-speak').checked) speak(fullText);
+          }
           await loadConversations(); // refresh title/order
         }
         $('messages').scrollTop = $('messages').scrollHeight;
@@ -606,10 +614,8 @@ function addSpeakBtn(container, text) {
   container.appendChild(btn);
 }
 
-async function speak(text, btn) {
-  btn.disabled = true;
-  const orig = btn.textContent;
-  btn.textContent = '…';
+async function speak(text, btn = null) {
+  if (btn) { btn.disabled = true; btn.dataset.orig = btn.textContent; btn.textContent = '…'; }
   try {
     const res = await api('/voice/speak', {
       method: 'POST',
@@ -617,12 +623,14 @@ async function speak(text, btn) {
     });
     const blob = await res.blob();
     const audio = new Audio(URL.createObjectURL(blob));
-    audio.onended = audio.onerror = () => { btn.textContent = orig; btn.disabled = false; };
+    const restore = () => {
+      if (btn) { btn.textContent = btn.dataset.orig || '🔊'; btn.disabled = false; }
+    };
+    audio.onended = audio.onerror = restore;
     await audio.play();
   } catch (e) {
-    btn.textContent = orig;
-    btn.disabled = false;
-    alert(`TTS failed: ${e.message}`);
+    if (btn) { btn.textContent = btn.dataset.orig || '🔊'; btn.disabled = false; }
+    if (!btn) console.warn('Auto-speak failed:', e.message);
   }
 }
 
@@ -717,6 +725,10 @@ function autoResize() {
   composer.style.height = Math.min(composer.scrollHeight, 200) + 'px';
 }
 $('send-btn').onclick = send;
+$('auto-speak').checked = localStorage.getItem('ai_auto_speak') === '1';
+$('auto-speak').addEventListener('change', (e) => {
+  localStorage.setItem('ai_auto_speak', e.target.checked ? '1' : '0');
+});
 
 async function loadVoices() {
   try {
