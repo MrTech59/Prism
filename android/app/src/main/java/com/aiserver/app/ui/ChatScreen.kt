@@ -76,7 +76,7 @@ fun ChatScreen(conversationId: Int, onBack: () -> Unit, onOpenLibrary: () -> Uni
         try { models = Api.listModels() } catch (_: Exception) {}
         try { voices = Api.listVoices() } catch (_: Exception) {}
         selectedModel = models?.default
-        selectedVoice = voices?.default
+        selectedVoice = voices?.default?.substringAfterLast('/')?.removeSuffix(".onnx")
     }
 
     // Auto-speak: enqueue sentences as they stream

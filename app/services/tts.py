@@ -21,7 +21,7 @@ def _resolve_voice(voice: str | None) -> Path:
     settings = get_settings()
     if not voice:
         return Path(settings.tts_voice_path)
-    candidate = (_voices_dir() / f"{Path(voice).name}.onnx").resolve()
+    candidate = (_voices_dir() / f"{Path(voice).stem}.onnx").resolve()
     if candidate.parent != _voices_dir().resolve() or not candidate.exists():
         raise FileNotFoundError(f"Unknown voice: {voice}")
     return candidate

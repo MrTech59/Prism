@@ -39,7 +39,9 @@ object TtsPlayer {
             try {
                 val wav = Api.speak(text, voice)
                 playWav(wav)
-            } catch (_: Exception) { /* skip failed clip */ }
+            } catch (e: Exception) {
+                android.util.Log.e("TtsPlayer", "speak failed", e)
+            }
         }
         playing = false
     }
