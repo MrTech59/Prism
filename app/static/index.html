@@ -142,6 +142,10 @@
   .key-row button { background: var(--accent); color: #000; border: none; border-radius: 8px; padding: 7px 14px; font-weight: 600; cursor: pointer; font-size: 13px; }
   .set-select { width: 100%; background: #2a2a2a; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; font-size: 13px; }
   .set-hint { font-size: 11px; color: var(--muted); margin-top: 4px; }
+  .voice-del { margin-left: auto; background: none; border: none; color: var(--muted); cursor: pointer; font-size: 14px; padding: 0 4px; }
+  .voice-del:hover { color: #c0392b; }
+  #voice-add-panel { border-top: 1px solid var(--border); margin-top: 8px; padding-top: 4px; }
+  #voice-add-panel input[type=file].set-select { padding: 5px; font-size: 11px; margin-top: 4px; }
 
   /* Login overlay */
   #login-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); display: flex; align-items: center; justify-content: center; z-index: 10; }
@@ -191,6 +195,20 @@
     <div class="set-section">
       <div class="set-label">Voice</div>
       <div id="voice-radios"></div>
+      <button class="icon" id="voice-add-btn" style="margin-top:6px">+ Add voice…</button>
+      <div id="voice-add-panel" class="hidden">
+        <div class="set-label" style="margin-top:8px">Download from catalog</div>
+        <select id="voice-catalog" class="set-select"></select>
+        <div class="key-row" style="margin-top:6px">
+          <button id="voice-fetch">Download</button>
+        </div>
+        <div class="set-label" style="margin-top:10px">Or upload files</div>
+        <input type="file" id="voice-file" accept=".onnx" class="set-select">
+        <input type="file" id="voice-config" accept=".json" class="set-select" title="Optional .onnx.json config">
+        <div class="set-hint">.onnx required; .onnx.json optional if the voice is in the catalog</div>
+        <button class="icon" id="voice-upload" style="margin-top:6px">Upload</button>
+      </div>
+      <div id="voice-mgmt-status" class="set-hint"></div>
     </div>
     <label class="set-row" title="Read replies aloud automatically">
       <input type="checkbox" id="auto-speak"> Auto-speak replies
@@ -1084,10 +1102,72 @@ async function loadVoices() {
       radio.onchange = () => { state.voice = v; };
       label.appendChild(radio);
       label.appendChild(document.createTextNode(v.replace('en_US-', '').replace('-medium', '')));
+      const del = document.createElement('button');
+      del.className = 'voice-del';
+      del.textContent = '×';
+      del.title = 'Delete voice';
+      del.onclick = async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!confirm(`Delete voice "${v}"?`)) return;
+        try {
+          await api(`/voice/voices/${encodeURIComponent(v)}`, { method: 'DELETE' });
+          await loadVoices();
+        } catch (err) { $('voice-mgmt-status').textContent = `Delete failed: ${err.message}`; }
+      };
+      label.appendChild(del);
       box.appendChild(label);
     }
+    // Populate download catalog
+    try {
+      const cat = await (await api('/voice/catalog')).json();
+      const installed = new Set(data.voices);
+      $('voice-catalog').innerHTML = cat.voices.map(v =>
+        `<option value="${v.id}" ${installed.has(v.id) ? 'disabled' : ''}>${v.name}${installed.has(v.id) ? ' (installed)' : ''}</option>`
+      ).join('');
+    } catch { /* catalog optional */ }
   } catch { /* TTS optional */ }
 }
+
+$('voice-add-btn').onclick = () => $('voice-add-panel').classList.toggle('hidden');
+
+$('voice-fetch').onclick = async () => {
+  const v = $('voice-catalog').value;
+  if (!v) return;
+  $('voice-mgmt-status').textContent = `Downloading ${v}…`;
+  try {
+    const res = await api('/voice/voices/fetch', { method: 'POST', body: JSON.stringify({ voice: v }) });
+    const data = await res.json();
+    $('voice-mgmt-status').textContent = `Installed ${data.installed}`;
+    await loadVoices();
+  } catch (e) {
+    $('voice-mgmt-status').textContent = `Download failed: ${e.message}`;
+  }
+};
+
+$('voice-upload').onclick = async () => {
+  const onnx = $('voice-file').files[0];
+  if (!onnx) { $('voice-mgmt-status').textContent = 'Pick a .onnx file first'; return; }
+  const fd = new FormData();
+  fd.append('file', onnx);
+  const cfg = $('voice-config').files[0];
+  if (cfg) fd.append('config', cfg);
+  $('voice-mgmt-status').textContent = 'Uploading…';
+  try {
+    const res = await fetch('/voice/voices/upload', {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${state.token}` },
+      body: fd,
+    });
+    if (!res.ok) throw new Error(await res.text());
+    $('voice-mgmt-status').textContent = 'Voice installed';
+    $('voice-file').value = '';
+    $('voice-config').value = '';
+    await loadVoices();
+  } catch (e) {
+    $('voice-mgmt-status').textContent = `Upload failed: ${e.message}`;
+  }
+};
 
 // ---------- Boot ----------
 async function boot() {

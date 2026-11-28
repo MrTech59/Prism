@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
@@ -19,6 +19,61 @@ class SpeakRequest(BaseModel):
 @router.get("/voices")
 def list_voices():
     return {"voices": tts.available_voices(), "default": get_settings().tts_voice_path}
+
+
+@router.get("/catalog")
+def voice_catalog():
+    return {"voices": tts.catalog()}
+
+
+class VoiceFetchIn(BaseModel):
+    voice: str
+
+
+@router.post("/voices/fetch")
+async def fetch_voice(body: VoiceFetchIn):
+    try:
+        stem = await tts.download_voice(body.voice)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"Voice download failed: {exc}") from exc
+    return {"installed": stem, "voices": tts.available_voices()}
+
+
+@router.post("/voices/upload")
+async def upload_voice(
+    file: UploadFile = File(...),
+    config: UploadFile | None = File(None),
+):
+    onnx = await file.read()
+    if not onnx:
+        raise HTTPException(status_code=400, detail="Empty voice file")
+    if len(onnx) > 150 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Voice file too large")
+    stem = (file.filename or "voice").removesuffix(".onnx")
+    cfg_bytes = await config.read() if config else None
+    if cfg_bytes is not None and not cfg_bytes:
+        cfg_bytes = None
+    if cfg_bytes is None and stem in {c["id"] for c in tts.CATALOG}:
+        try:
+            cfg_bytes = await tts.fetch_voice_config(stem)
+        except Exception:
+            pass
+    try:
+        installed = tts.install_voice(stem, onnx, cfg_bytes)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"installed": installed, "voices": tts.available_voices()}
+
+
+@router.delete("/voices/{name}")
+def delete_voice(name: str):
+    try:
+        tts.delete_voice(name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"voices": tts.available_voices()}
 
 
 @router.post("/transcribe")
