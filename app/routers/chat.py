@@ -17,7 +17,7 @@ import logging
 
 log = logging.getLogger(__name__)
 
-MAX_TOOL_ROUNDS = 12
+MAX_TOOL_ROUNDS = 20
 
 router = APIRouter(prefix="/chat", tags=["chat"], dependencies=[Depends(require_auth)])
 
