@@ -42,6 +42,7 @@ import com.aiserver.app.data.UploadOut
 import com.aiserver.app.data.VoicesResponse
 import com.aiserver.app.voice.AudioRecorder
 import com.aiserver.app.voice.TtsPlayer
+import com.aiserver.app.voice.VoiceSession
 import kotlinx.coroutines.launch
 
 private val BubbleUser = Color(0xFF2F2F2F)
@@ -72,6 +73,8 @@ fun ChatScreen(conversationId: Int, onBack: () -> Unit, onOpenLibrary: () -> Uni
     var editText by remember { mutableStateOf("") }
     var showCamera by remember { mutableStateOf(false) }
     var attachMenu by remember { mutableStateOf(false) }
+    var voiceMode by remember { mutableStateOf(false) }
+    var voiceSession by remember { mutableStateOf<VoiceSession?>(null) }
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -84,17 +87,17 @@ fun ChatScreen(conversationId: Int, onBack: () -> Unit, onOpenLibrary: () -> Uni
         selectedVoice = voices?.default?.substringAfterLast('/')?.removeSuffix(".onnx")
     }
 
-    // Auto-speak: enqueue sentences as they stream
+    // Auto-speak: enqueue sentences as they stream (always on in voice mode)
     var spokenUpTo by remember { mutableStateOf(0) }
-    LaunchedEffect(liveContent, autoSpeak) {
-        if (!autoSpeak) return@LaunchedEffect
+    LaunchedEffect(liveContent, autoSpeak, voiceMode) {
+        if (!autoSpeak && !voiceMode) return@LaunchedEffect
         val ready = extractSentences(liveContent, spokenUpTo)
         for (s in ready.first) TtsPlayer.enqueue(s, selectedVoice)
         spokenUpTo = ready.second
     }
     LaunchedEffect(streaming) {
         if (!streaming) {
-            if (autoSpeak && liveContent.isNotEmpty()) {
+            if ((autoSpeak || voiceMode) && liveContent.isNotEmpty()) {
                 TtsPlayer.enqueue(liveContent.substring(spokenUpTo), selectedVoice)
             }
             spokenUpTo = 0
@@ -133,6 +136,52 @@ fun ChatScreen(conversationId: Int, onBack: () -> Unit, onOpenLibrary: () -> Uni
     val cameraPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted -> if (granted) showCamera = true }
+
+    fun handleUtterance(wav: ByteArray) {
+        scope.launch {
+            try {
+                val t = Api.transcribe(wav, "speech.wav").trim()
+                if (t.isEmpty() || !voiceMode) return@launch
+                // Wait for any in-flight reply before sending
+                var waited = 0
+                while (streaming && waited < 300) {
+                    kotlinx.coroutines.delay(300)
+                    waited++
+                }
+                if (!voiceMode) return@launch
+                vm.send(t, emptyList(), selectedModel)
+            } catch (_: Exception) { }
+        }
+    }
+
+    fun startVoice() {
+        val session = VoiceSession(
+            isTtsActive = { TtsPlayer.isBusy() },
+            onUtterance = { wav -> handleUtterance(wav) },
+            onBargeIn = {
+                TtsPlayer.interrupt()
+                Api.cancelStream()
+            },
+        )
+        session.start()
+        voiceSession = session
+        voiceMode = true
+    }
+
+    fun stopVoice() {
+        voiceMode = false
+        voiceSession?.stop()
+        voiceSession = null
+        TtsPlayer.interrupt()
+    }
+
+    val voicePermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted -> if (granted) startVoice() }
+
+    DisposableEffect(Unit) {
+        onDispose { voiceSession?.stop() }
+    }
 
     fun pickFiles(uris: List<Uri>, isImage: Boolean) {
         scope.launch {
@@ -247,8 +296,22 @@ fun ChatScreen(conversationId: Int, onBack: () -> Unit, onOpenLibrary: () -> Uni
                             maxLines = 4,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                         )
+                        // Voice conversation toggle
+                        IconButton(
+                            onClick = {
+                                if (voiceMode) stopVoice() else voicePermission.launch(Manifest.permission.RECORD_AUDIO)
+                            },
+                        ) {
+                            Icon(
+                                Icons.Default.Call,
+                                "Voice conversation",
+                                tint = if (voiceMode) Color(0xFF10A37F) else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
                         // Mic
-                        IconButton(onClick = {
+                        IconButton(
+                            enabled = !voiceMode,
+                            onClick = {
                             if (recording) {
                                 val wav = micState?.stop()
                                 recording = false

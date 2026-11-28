@@ -49,7 +49,8 @@ class AudioRecorder(private val sampleRate: Int = 16000) {
         return toWav(chunks.toByteArray(), sampleRate)
     }
 
-    private fun toWav(pcm: ByteArray, rate: Int): ByteArray {
+    companion object {
+        internal fun toWav(pcm: ByteArray, rate: Int): ByteArray {
         val out = ByteArrayOutputStream(44 + pcm.size)
         val dataLen = pcm.size
         fun u32(v: Int) = byteArrayOf(
@@ -64,5 +65,6 @@ class AudioRecorder(private val sampleRate: Int = 16000) {
         out.write(str("data")); out.write(u32(dataLen))
         out.write(pcm)
         return out.toByteArray()
+        }
     }
 }

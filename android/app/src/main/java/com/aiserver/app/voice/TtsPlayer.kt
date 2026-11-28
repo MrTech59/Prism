@@ -17,6 +17,9 @@ object TtsPlayer {
     private var playing = false
     private var voice: String? = null
 
+    @Volatile private var activePlayer: MediaPlayer? = null
+    @Volatile private var activeLatch: CountDownLatch? = null
+
     @Synchronized
     fun enqueue(text: String, voice: String?) {
         this.voice = voice
@@ -31,6 +34,17 @@ object TtsPlayer {
     @Synchronized
     fun stop() {
         queue.clear()
+    }
+
+    @Synchronized
+    fun isBusy(): Boolean = playing || queue.isNotEmpty() || activePlayer != null
+
+    /** Barge-in: drop queued clips and stop whatever is playing right now. */
+    @Synchronized
+    fun interrupt() {
+        queue.clear()
+        try { activePlayer?.stop() } catch (_: Exception) {}
+        activeLatch?.countDown()
     }
 
     private suspend fun drain() {
@@ -55,10 +69,13 @@ object TtsPlayer {
             mp.prepare()
             mp.start()
             val latch = CountDownLatch(1)
+            activePlayer = mp
+            activeLatch = latch
             mp.setOnCompletionListener { latch.countDown() }
             mp.setOnErrorListener { _, _, _ -> latch.countDown(); true }
             latch.await(120, TimeUnit.SECONDS)
         } finally {
+            if (activePlayer === mp) { activePlayer = null; activeLatch = null }
             mp.release()
             file.delete()
         }
