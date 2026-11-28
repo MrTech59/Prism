@@ -284,6 +284,47 @@ async def _cdp_many(sess: dict, ops: list[tuple[str, dict]]) -> None:
     await asyncio.wait_for(asyncio.gather(*futs), timeout=INPUT_TIMEOUT)
 
 
+# Injected into the agent's page: draws a fake cursor that follows real
+# mouse events (agent tool calls and dashboard clicks both go through
+# the CDP Input domain, so the page sees them as genuine input).
+_CURSOR_JS = r"""
+(() => {
+  if (window.__prismCursor) return;
+  window.__prismCursor = true;
+  const c = document.createElement('div');
+  c.style.cssText = 'position:fixed;left:-60px;top:-60px;width:24px;height:24px;z-index:2147483647;pointer-events:none;transition:transform .08s;filter:drop-shadow(0 1px 2px rgba(0,0,0,.7));transform-origin:6px 2px;';
+  c.innerHTML = '<svg viewBox="0 0 24 24" width="24" height="24" style="display:block"><path d="M6 2l14 9-6.5 1.5L10 19z" fill="#ff3b30" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+  (document.body || document.documentElement).appendChild(c);
+  let tx = -100, ty = -100, x = -100, y = -100;
+  const move = (e) => { tx = e.clientX; ty = e.clientY; };
+  addEventListener('mousemove', move, true);
+  addEventListener('mousedown', () => { c.style.transform = 'scale(1.45)'; }, true);
+  addEventListener('mouseup', () => { c.style.transform = 'scale(1)'; }, true);
+  const loop = () => {
+    x += (tx - x) * 0.4; y += (ty - y) * 0.4;
+    c.style.left = x + 'px'; c.style.top = y + 'px';
+    requestAnimationFrame(loop);
+  };
+  loop();
+})();
+"""
+
+
+async def _ensure_cursor(sess: dict) -> None:
+    """Inject the visible cursor once per page session (survives
+    navigations via addScriptToEvaluateOnNewDocument)."""
+    if sess.get("cursor_injected"):
+        return
+    try:
+        await _cdp(sess, "Page.addScriptToEvaluateOnNewDocument",
+                   {"source": _CURSOR_JS}, timeout=5)
+        await _cdp(sess, "Runtime.evaluate",
+                   {"expression": _CURSOR_JS}, timeout=5)
+        sess["cursor_injected"] = True
+    except Exception as exc:  # noqa: BLE001
+        log.debug("cursor inject failed: %r", exc)
+
+
 async def _viewport(sess: dict) -> tuple[float, float] | None:
     cached = sess.get("viewport")
     if cached and time.monotonic() - cached[0] < VIEWPORT_TTL:
@@ -333,6 +374,7 @@ async def capture_view(fresh: bool = False) -> tuple[bytes, str] | None:
             for other_id, other in list(_sessions.items()):
                 if other_id != tid and other.get("screencast"):
                     asyncio.create_task(_stop_screencast(other))
+            await _ensure_cursor(sess)
             if not sess.get("screencast"):
                 await _cdp(sess, "Page.startScreencast", {
                     "format": "jpeg", "quality": 60,
@@ -408,6 +450,7 @@ async def frame_stream():
                     }, timeout=CAPTURE_TIMEOUT)
                     sess["screencast"] = True
                     sess["frame"] = None
+                await _ensure_cursor(sess)
             except Exception as exc:  # noqa: BLE001
                 log.debug("stream setup failed: %r", exc)
                 await asyncio.sleep(1.0)

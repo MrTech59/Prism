@@ -722,10 +722,10 @@ async function streamResponse(url, body, bubble, contentCol, aiMsg, refreshOnDon
           if (shimmer.parentNode) shimmer.remove();
           bubble.textContent = `Error: ${data.error}`;
           agentBusy = false;
-          agentActivity(null);
+          agentActivity('error — see chat');
         } else if (data.done) {
           agentBusy = false;
-          agentActivity(null);
+          agentActivity('idle — waiting for agent');
           if (thinkingDetails) {
             thinkingDetails.open = false;
             thinkingDetails.querySelector('summary').textContent = 'Thought process';
@@ -1600,7 +1600,7 @@ function setAgentView(on) {
   $('agent-view-btn').classList.toggle('active', on);
   if (agentStreamAbort) { agentStreamAbort.abort(); agentStreamAbort = null; }
   clearTimeout(agentStreamRetry);
-  if (on) startAgentStream();
+  if (on) { startAgentStream(); if (!agentBusy) agentActivity('idle — waiting for agent'); }
   else {
     if (agentIntervene) setAgentIntervene(false);
     fetch('/mcp/agent-view/stop', {
