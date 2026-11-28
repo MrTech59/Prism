@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -8,13 +9,18 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import get_settings
 from .db import init_db
-from .routers import chat, conversations, mcp, settings, uploads, voice
+from .routers import chat, conversations, mcp, schedule, settings, uploads, voice
+from .services import scheduler, telegram_bot
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    tg_task = telegram_bot.start()
+    sch_task = scheduler.start()
     yield
+    tg_task.cancel()
+    sch_task.cancel()
 
 
 app = FastAPI(title="AI Server", version="0.1.0", lifespan=lifespan)
@@ -31,6 +37,7 @@ app.include_router(conversations.router)
 app.include_router(uploads.router)
 app.include_router(voice.router)
 app.include_router(settings.router)
+app.include_router(schedule.router)
 app.include_router(mcp.router)
 app.include_router(mcp.public_router)
 

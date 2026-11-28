@@ -14,6 +14,30 @@ from ..config import get_settings
 log = logging.getLogger(__name__)
 
 
+async def api_call(method: str, **params):
+    """Raw Bot API call. Returns parsed JSON or None on failure."""
+    s = get_settings()
+    if not s.telegram_bot_token:
+        return None
+    url = f"https://api.telegram.org/bot{s.telegram_bot_token}/{method}"
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            resp = await client.post(url, json=params)
+        if resp.status_code != 200:
+            log.warning("telegram %s failed: %s %s", method, resp.status_code, resp.text[:200])
+            return None
+        return resp.json()
+    except Exception as exc:  # noqa: BLE001
+        log.warning("telegram %s failed: %r", method, exc)
+        return None
+
+
+async def send_chat_action(action: str = "typing") -> None:
+    s = get_settings()
+    if s.telegram_chat_id:
+        await api_call("sendChatAction", chat_id=s.telegram_chat_id, action=action)
+
+
 async def send_message(text: str) -> bool:
     """Send a Telegram message. Returns False (silently) when disabled
     or on any failure — notifications must never break chat."""

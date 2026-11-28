@@ -40,6 +40,7 @@ class ChatRequest(BaseModel):
     reasoning_effort: str | None = None  # e.g. "low" | "medium" | "high" for reasoning models
     attachments: list[int] = []
     edit_message_id: int | None = None  # edit a user message in place, truncating later messages
+    telegram_notify: bool = True  # ping Telegram when a tool-using reply finishes/fails
 
 
 class AttachmentMeta(BaseModel):
@@ -318,13 +319,13 @@ async def _stream_reply(request: ChatRequest, conversation_id: int):
         except Exception as exc:  # noqa: BLE001 - surface upstream errors to the client
             if emitted or idx == len(candidates) - 1:
                 yield f"data: {json.dumps({'error': repr(exc)})}\n\n"
-                if used_tools:
+                if used_tools and request.telegram_notify:
                     await _notify_telegram(conversation_id, full_response, failed=True)
                 return
             # Nothing emitted yet — silently retry on the fallback model
 
     _save_message(conversation_id, "assistant", full_response, model=used_model)
-    if used_tools:
+    if used_tools and request.telegram_notify:
         await _notify_telegram(conversation_id, full_response, failed=False)
     yield f"data: {json.dumps({'done': True, 'conversation_id': conversation_id})}\n\n"
 

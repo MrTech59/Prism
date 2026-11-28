@@ -322,6 +322,21 @@
     <label class="set-row" title="Read replies aloud automatically">
       <input type="checkbox" id="auto-speak"> Auto-speak replies
     </label>
+    <div class="set-section" style="margin-top:16px">
+      <div class="set-label">Scheduled tasks</div>
+      <div class="set-hint" style="margin-bottom:6px">Run a prompt on a schedule — results are saved as conversations and sent to Telegram.</div>
+      <div id="sched-list"></div>
+      <input id="sched-prompt" class="set-select" placeholder="prompt (e.g. check amazon for price drops)" style="margin-top:6px">
+      <div style="display:flex;gap:6px;margin-top:6px">
+        <select id="sched-type" class="set-select" style="flex:1">
+          <option value="daily">daily at</option>
+          <option value="interval">every N min</option>
+        </select>
+        <input id="sched-value" class="set-select" placeholder="08:00 / 60" style="width:90px">
+        <button id="sched-add">Add</button>
+      </div>
+      <div id="sched-status" class="set-hint"></div>
+    </div>
     </div>
     <div id="edit-actions">
       <button id="settings-close">Done</button>
@@ -1305,6 +1320,7 @@ async function loadSettingsPanel() {
     await loadAvailableModels();
     fillModelSelects(s.primary_model, s.secondary_model);
     loadMcpPanel();
+    loadSchedulePanel();
   } catch (e) {
     $('key-status').textContent = `Settings error: ${e.message}`;
   }
@@ -1343,6 +1359,57 @@ async function saveModelSelection() {
 }
 $('primary-select').addEventListener('change', saveModelSelection);
 $('fallback-select').addEventListener('change', saveModelSelection);
+
+// ---------- Scheduled tasks ----------
+async function loadSchedulePanel() {
+  try {
+    const data = await (await api('/schedule')).json();
+    const list = $('sched-list');
+    if (!data.tasks.length) {
+      list.innerHTML = '<div class="set-hint">No tasks yet.</div>';
+      return;
+    }
+    list.innerHTML = data.tasks.map(t => {
+      const sched = t.schedule_type === 'daily' ? `daily ${t.schedule_value}` : `every ${t.schedule_value}m`;
+      const last = t.last_run ? new Date(t.last_run).toLocaleString() : 'never';
+      return `<div class="set-row" style="justify-content:space-between;align-items:flex-start">
+        <div style="flex:1;min-width:0">
+          <div style="overflow:hidden;text-overflow:ellipsis">${t.prompt}</div>
+          <div class="set-hint">${sched} · last run ${last}</div>
+        </div>
+        <div style="display:flex;gap:4px;flex-shrink:0">
+          <button class="icon" data-sched-toggle="${t.id}" data-enabled="${t.enabled}">${t.enabled ? '⏸' : '▶'}</button>
+          <button class="icon" data-sched-del="${t.id}">✕</button>
+        </div>
+      </div>`;
+    }).join('');
+    list.querySelectorAll('[data-sched-toggle]').forEach(b => b.onclick = async () => {
+      await api(`/schedule/${b.dataset.schedToggle}`, { method: 'PATCH', body: JSON.stringify({ enabled: b.dataset.enabled !== '1' }) });
+      loadSchedulePanel();
+    });
+    list.querySelectorAll('[data-sched-del]').forEach(b => b.onclick = async () => {
+      await api(`/schedule/${b.dataset.schedDel}`, { method: 'DELETE' });
+      loadSchedulePanel();
+    });
+  } catch (e) {
+    $('sched-status').textContent = `Schedule error: ${e.message}`;
+  }
+}
+
+$('sched-add').onclick = async () => {
+  const prompt = $('sched-prompt').value.trim();
+  const schedule_value = $('sched-value').value.trim();
+  if (!prompt || !schedule_value) { $('sched-status').textContent = 'Prompt and schedule required'; return; }
+  try {
+    const res = await api('/schedule', { method: 'POST', body: JSON.stringify({ prompt, schedule_type: $('sched-type').value, schedule_value }) });
+    if (!res.ok) { const d = await res.json().catch(() => ({})); $('sched-status').textContent = d.detail || 'Add failed'; return; }
+    $('sched-prompt').value = ''; $('sched-value').value = '';
+    $('sched-status').textContent = 'Task added';
+    loadSchedulePanel();
+  } catch (e) {
+    $('sched-status').textContent = `Add failed: ${e.message}`;
+  }
+};
 
 $('key-save').onclick = async () => {
   const key = $('nim-key').value.trim();
