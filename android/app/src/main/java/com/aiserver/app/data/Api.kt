@@ -60,6 +60,16 @@ object Api {
     suspend fun listModels(): ModelsResponse =
         decode(execute(authed("/chat/models").get().build()))
 
+    suspend fun getSettings(): ServerSettings =
+        decode(execute(authed("/settings").get().build()))
+
+    suspend fun saveSettings(body: ServerSettingsIn) {
+        execute(authed("/settings").put(json.encodeToString(body).toRequestBody(JSON)).build())
+    }
+
+    suspend fun listAvailableModels(): AvailableModels =
+        decode(execute(authed("/settings/models/available").get().build()))
+
     suspend fun listVoices(): VoicesResponse =
         decode(execute(authed("/voice/voices").get().build()))
 

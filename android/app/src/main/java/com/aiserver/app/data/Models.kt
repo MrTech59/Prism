@@ -72,6 +72,26 @@ data class SpeakRequest(val text: String, val voice: String? = null)
 @Serializable
 data class RegenRequest(val model: String? = null, val reasoning_effort: String? = null)
 
+@Serializable
+data class ServerSettings(
+    val primary_model: String,
+    val secondary_model: String? = null,
+    val nim_key_set: Boolean = false,
+)
+
+@Serializable
+data class ServerSettingsIn(
+    val primary_model: String? = null,
+    val secondary_model: String? = null,
+    val api_key: String? = null,
+)
+
+@Serializable
+data class AvailableModels(
+    val models: List<String> = emptyList(),
+    val key_source: String = "",
+)
+
 /** Bridges the full-screen attachment library back to the chat composer. */
 object AttachmentBus {
     val picked = kotlinx.coroutines.flow.MutableStateFlow<UploadOut?>(null)

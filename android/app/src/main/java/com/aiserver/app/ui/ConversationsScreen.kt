@@ -9,6 +9,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -22,6 +23,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun ConversationsScreen(onOpen: (Int) -> Unit, onNewChat: (Int) -> Unit, onLibrary: () -> Unit) {
     var convs by remember { mutableStateOf<List<Conversation>>(emptyList()) }
+    var showServerSettings by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     fun refresh() {
@@ -47,6 +49,9 @@ fun ConversationsScreen(onOpen: (Int) -> Unit, onNewChat: (Int) -> Unit, onLibra
                     }
                 },
                 actions = {
+                    IconButton(onClick = { showServerSettings = true }) {
+                        Icon(Icons.Default.Settings, contentDescription = "Server settings")
+                    }
                     IconButton(onClick = onLibrary) {
                         Icon(Icons.Default.Folder, contentDescription = "Attachment library")
                     }
@@ -89,5 +94,9 @@ fun ConversationsScreen(onOpen: (Int) -> Unit, onNewChat: (Int) -> Unit, onLibra
                 }
             }
         }
+    }
+
+    if (showServerSettings) {
+        ServerSettingsDialog(onDismiss = { showServerSettings = false })
     }
 }
