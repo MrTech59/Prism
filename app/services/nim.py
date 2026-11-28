@@ -1,5 +1,6 @@
 import json
 from collections.abc import AsyncIterator
+from typing import Any
 
 import httpx
 
@@ -22,11 +23,14 @@ async def chat_completion_stream(
     temperature: float = 0.7,
     max_tokens: int | None = None,
     reasoning_effort: str | None = None,
-) -> AsyncIterator[tuple[str, str]]:
-    """Yield (kind, text) tuples from the NIM chat completions endpoint.
+    tools: list[dict] | None = None,
+) -> AsyncIterator[tuple[str, Any]]:
+    """Yield (kind, payload) tuples from the NIM chat completions endpoint.
 
-    kind is "reasoning" for chain-of-thought deltas or "content" for the
-    final answer deltas.
+    kind is "reasoning" for chain-of-thought deltas, "content" for the
+    final answer deltas, or "tool_calls" once per response carrying the
+    fully-accumulated OpenAI-style tool_calls list (arguments as a JSON
+    string, per the API contract).
     """
     settings = get_settings()
     payload = {
@@ -39,6 +43,11 @@ async def chat_completion_stream(
         payload["max_tokens"] = max_tokens
     if reasoning_effort:
         payload["reasoning_effort"] = reasoning_effort
+    if tools:
+        payload["tools"] = tools
+        payload["tool_choice"] = "auto"
+
+    tool_acc: dict[int, dict] = {}
 
     async with httpx.AsyncClient(timeout=httpx.Timeout(300.0, connect=15.0)) as client:
         async with client.stream(
@@ -61,7 +70,8 @@ async def chat_completion_stream(
                 choices = chunk.get("choices") or []
                 if not choices:
                     continue  # final usage chunk has an empty choices list
-                delta_obj = choices[0].get("delta", {})
+                choice = choices[0]
+                delta_obj = choice.get("delta", {})
                 # Reasoning models (e.g. kimi-k3.1-pro) emit reasoning_content
                 # before the final answer in delta.content.
                 reasoning = delta_obj.get("reasoning_content")
@@ -70,6 +80,27 @@ async def chat_completion_stream(
                 content = delta_obj.get("content")
                 if content:
                     yield ("content", content)
+                for tc in delta_obj.get("tool_calls") or []:
+                    idx = tc.get("index", 0)
+                    acc = tool_acc.setdefault(
+                        idx,
+                        {"id": "", "type": "function",
+                         "function": {"name": "", "arguments": ""}},
+                    )
+                    if tc.get("id"):
+                        acc["id"] = tc["id"]
+                    fn = tc.get("function") or {}
+                    if fn.get("name"):
+                        acc["function"]["name"] += fn["name"]
+                    if fn.get("arguments"):
+                        acc["function"]["arguments"] += fn["arguments"]
+                if choice.get("finish_reason") == "tool_calls":
+                    break
+            if tool_acc:
+                yield (
+                    "tool_calls",
+                    [tool_acc[i] for i in sorted(tool_acc)],
+                )
 
 
 async def list_models() -> list[dict]:

@@ -145,6 +145,16 @@
   .set-hint { font-size: 11px; color: var(--muted); margin-top: 4px; }
   .voice-del { margin-left: auto; background: none; border: none; color: var(--muted); cursor: pointer; font-size: 14px; padding: 0 4px; }
   .voice-del:hover { color: #c0392b; }
+  .tool-line { font-size: 12px; color: var(--muted); font-family: ui-monospace, monospace; padding: 3px 0; border-left: 2px solid var(--border); padding-left: 8px; margin: 4px 0; word-break: break-all; }
+  .tool-line.ok { border-left-color: var(--accent); }
+  .tool-line.err { border-left-color: #c0392b; }
+  .mcp-row { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 5px 0; }
+  .mcp-row .mcp-name { font-weight: 600; }
+  .mcp-row .mcp-kind { color: var(--muted); font-size: 11px; }
+  .mcp-del { margin-left: auto; background: none; border: none; color: var(--muted); cursor: pointer; font-size: 14px; padding: 0 4px; }
+  .mcp-del:hover { color: #c0392b; }
+  .mcp-tools { font-size: 11px; color: var(--muted); padding-left: 16px; }
+  #mcp-add-panel input.set-select { margin-top: 4px; }
   #voice-add-panel { border-top: 1px solid var(--border); margin-top: 8px; padding-top: 4px; }
   #voice-add-panel input[type=file].set-select { padding: 5px; font-size: 11px; margin-top: 4px; }
 
@@ -247,6 +257,25 @@
         <button class="icon" id="voice-upload" style="margin-top:6px">Upload</button>
       </div>
       <div id="voice-mgmt-status" class="set-hint"></div>
+    </div>
+    <div class="set-section">
+      <div class="set-label">MCP servers</div>
+      <div class="set-hint" style="margin-bottom:6px">Lets the model call tools on external MCP servers (stdio commands or HTTP endpoints).</div>
+      <div id="mcp-servers"></div>
+      <button class="icon" id="mcp-add-btn" style="margin-top:6px">+ Add server…</button>
+      <div id="mcp-add-panel" class="hidden">
+        <input id="mcp-name" class="set-select" placeholder="name (e.g. filesystem)" style="margin-top:6px">
+        <select id="mcp-transport" class="set-select" style="margin-top:4px">
+          <option value="stdio">stdio (local command)</option>
+          <option value="http">http (streamable HTTP)</option>
+        </select>
+        <input id="mcp-command" class="set-select" placeholder="command (e.g. npx)" style="margin-top:4px">
+        <input id="mcp-args" class="set-select" placeholder="args, space-separated (e.g. -y @modelcontextprotocol/server-filesystem /data)" style="margin-top:4px">
+        <input id="mcp-url" class="set-select" placeholder="http://host:port/mcp" style="margin-top:4px">
+        <div class="set-hint">stdio: command + args. http: URL only. Fields for the other transport are ignored.</div>
+        <button id="mcp-save" style="margin-top:6px">Add server</button>
+      </div>
+      <div id="mcp-status" class="set-hint"></div>
     </div>
     <label class="set-row" title="Read replies aloud automatically">
       <input type="checkbox" id="auto-speak"> Auto-speak replies
@@ -595,6 +624,18 @@ async function streamResponse(url, body, bubble, contentCol, aiMsg, refreshOnDon
   let gotContent = false;
   let spokenUpTo = 0;
   let fullText = '';
+  let toolLog = null;
+  const toolLine = (cls, text) => {
+    if (!toolLog) {
+      toolLog = document.createElement('div');
+      contentCol.appendChild(toolLog);
+    }
+    const div = document.createElement('div');
+    div.className = 'tool-line ' + cls;
+    div.textContent = text;
+    toolLog.appendChild(div);
+    $('messages').scrollTop = $('messages').scrollHeight;
+  };
   state.abortCtrl = new AbortController();
   setStreaming(true);
 
@@ -643,6 +684,12 @@ async function streamResponse(url, body, bubble, contentCol, aiMsg, refreshOnDon
             for (const s of sentences) enqueueSpeech(s);
             spokenUpTo = next;
           }
+        } else if (data.tool_call) {
+          const tc = data.tool_call;
+          toolLine('call', `⚙ ${tc.name}(${JSON.stringify(tc.arguments || {})})`);
+        } else if (data.tool_result) {
+          const tr = data.tool_result;
+          toolLine(tr.ok ? 'ok' : 'err', `${tr.ok ? '✓' : '✗'} ${tr.name}: ${tr.preview || '(no output)'}`);
         } else if (data.error) {
           if (shimmer.parentNode) shimmer.remove();
           bubble.textContent = `Error: ${data.error}`;
@@ -1207,6 +1254,7 @@ async function loadSettingsPanel() {
     $('key-status').textContent = s.nim_key_set ? 'Custom API key saved' : 'Using the server .env key';
     await loadAvailableModels();
     fillModelSelects(s.primary_model, s.secondary_model);
+    loadMcpPanel();
   } catch (e) {
     $('key-status').textContent = `Settings error: ${e.message}`;
   }
@@ -1340,6 +1388,114 @@ $('voice-upload').onclick = async () => {
     await loadVoices();
   } catch (e) {
     $('voice-mgmt-status').textContent = `Upload failed: ${e.message}`;
+  }
+};
+
+// ---------- MCP servers ----------
+async function loadMcpPanel() {
+  const box = $('mcp-servers');
+  box.innerHTML = '<div class="set-hint">Loading…</div>';
+  try {
+    const data = await (await api('/mcp/servers')).json();
+    const servers = data.servers || [];
+    box.innerHTML = '';
+    if (!servers.length) {
+      box.innerHTML = '<div class="set-hint">No MCP servers configured.</div>';
+      return;
+    }
+    for (const s of servers) {
+      const row = document.createElement('div');
+      row.className = 'mcp-row';
+      const en = document.createElement('input');
+      en.type = 'checkbox';
+      en.checked = s.enabled !== false;
+      en.title = 'Enabled';
+      en.onchange = async () => {
+        s.enabled = en.checked;
+        await api('/mcp/servers', { method: 'POST', body: JSON.stringify(s) });
+        $('mcp-status').textContent = `${s.name} ${en.checked ? 'enabled' : 'disabled'}`;
+      };
+      row.appendChild(en);
+      const name = document.createElement('span');
+      name.className = 'mcp-name';
+      name.textContent = s.name;
+      row.appendChild(name);
+      const kind = document.createElement('span');
+      kind.className = 'mcp-kind';
+      kind.textContent = s.transport === 'http' ? (s.url || 'http') : `${s.command} ${(s.args || []).join(' ')}`.trim();
+      row.appendChild(kind);
+      const toolsBtn = document.createElement('button');
+      toolsBtn.className = 'icon';
+      toolsBtn.textContent = 'tools';
+      toolsBtn.style.cssText = 'margin-left:8px;font-size:11px;padding:2px 8px;';
+      toolsBtn.onclick = () => toggleMcpTools(s.name);
+      row.appendChild(toolsBtn);
+      const del = document.createElement('button');
+      del.className = 'mcp-del';
+      del.textContent = '×';
+      del.title = 'Remove server';
+      del.onclick = async () => {
+        if (!confirm(`Remove MCP server "${s.name}"?`)) return;
+        await api(`/mcp/servers/${encodeURIComponent(s.name)}`, { method: 'DELETE' });
+        loadMcpPanel();
+      };
+      row.appendChild(del);
+      box.appendChild(row);
+      const toolsDiv = document.createElement('div');
+      toolsDiv.id = `mcp-tools-${s.name}`;
+      toolsDiv.className = 'mcp-tools hidden';
+      box.appendChild(toolsDiv);
+    }
+  } catch (e) {
+    box.innerHTML = `<div class="set-hint">Error: ${e.message}</div>`;
+  }
+}
+
+async function toggleMcpTools(name) {
+  const div = $(`mcp-tools-${name}`);
+  if (!div.classList.contains('hidden')) { div.classList.add('hidden'); return; }
+  div.classList.remove('hidden');
+  div.textContent = 'Connecting…';
+  try {
+    const data = await (await api('/mcp/tools')).json();
+    const entry = (data.servers || []).find(x => x.server === name);
+    if (!entry) { div.textContent = 'Server not found'; return; }
+    if (entry.error) { div.textContent = `Error: ${entry.error}`; return; }
+    div.innerHTML = entry.tools.length
+      ? entry.tools.map(t => `• ${t.name} — ${(t.description || '').slice(0, 80)}`).join('<br>')
+      : 'No tools exposed';
+  } catch (e) {
+    div.textContent = `Error: ${e.message}`;
+  }
+}
+
+$('mcp-add-btn').onclick = () => $('mcp-add-panel').classList.toggle('hidden');
+
+$('mcp-save').onclick = async () => {
+  const name = $('mcp-name').value.trim();
+  const transport = $('mcp-transport').value;
+  const body = {
+    name,
+    transport,
+    enabled: true,
+    command: transport === 'stdio' ? $('mcp-command').value.trim() : null,
+    args: transport === 'stdio'
+      ? $('mcp-args').value.trim().split(/\s+/).filter(Boolean)
+      : [],
+    url: transport === 'http' ? $('mcp-url').value.trim() : null,
+    env: {},
+    headers: {},
+  };
+  if (!name) { $('mcp-status').textContent = 'Name required'; return; }
+  $('mcp-status').textContent = 'Saving…';
+  try {
+    const res = await api('/mcp/servers', { method: 'POST', body: JSON.stringify(body) });
+    if (!res.ok) throw new Error(await res.text());
+    $('mcp-name').value = ''; $('mcp-command').value = ''; $('mcp-args').value = ''; $('mcp-url').value = '';
+    $('mcp-status').textContent = `Added ${name}`;
+    await loadMcpPanel();
+  } catch (e) {
+    $('mcp-status').textContent = `Failed: ${e.message}`;
   }
 };
 

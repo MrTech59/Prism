@@ -10,8 +10,14 @@ from pydantic import BaseModel, Field
 from ..auth import require_auth
 from ..config import get_settings
 from ..db import get_db
-from ..services import documents, nim
+from ..services import documents, mcp_manager, nim
 from ..settings_store import get_app_setting
+
+import logging
+
+log = logging.getLogger(__name__)
+
+MAX_TOOL_ROUNDS = 6
 
 router = APIRouter(prefix="/chat", tags=["chat"], dependencies=[Depends(require_auth)])
 
@@ -235,26 +241,72 @@ async def _stream_reply(request: ChatRequest, conversation_id: int):
         alt = secondary if model != secondary else primary
         candidates = [model] + ([alt] if alt and alt != model else [])
 
+    # MCP tools are offered on text requests only — the vision model
+    # path doesn't support tool calling.
+    mcp_tools: list[dict] = []
+    if not include_images:
+        try:
+            mcp_tools = await mcp_manager.openai_tools()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Failed to load MCP tools: %s", exc)
+
     full_response = ""
     used_model = model
+    completed = False
     for idx, candidate in enumerate(candidates):
+        if completed:
+            break
         attempt_text = ""
         emitted = False
+        tool_rounds = 0
+        convo = list(messages)
         try:
-            async for kind, delta in nim.chat_completion_stream(
-                messages,
-                model=candidate,
-                temperature=request.temperature,
-                reasoning_effort=request.reasoning_effort,
-            ):
-                emitted = True
-                if kind == "reasoning":
-                    yield f"data: {json.dumps({'reasoning': delta})}\n\n"
-                else:
-                    attempt_text += delta
-                    full_response += delta
-                    yield f"data: {json.dumps({'delta': delta})}\n\n"
-            used_model = candidate
+            while True:
+                round_text = ""
+                tool_calls: list[dict] = []
+                async for kind, payload in nim.chat_completion_stream(
+                    convo,
+                    model=candidate,
+                    temperature=request.temperature,
+                    reasoning_effort=request.reasoning_effort,
+                    tools=mcp_tools or None,
+                ):
+                    emitted = True
+                    if kind == "reasoning":
+                        yield f"data: {json.dumps({'reasoning': payload})}\n\n"
+                    elif kind == "content":
+                        attempt_text += payload
+                        round_text += payload
+                        full_response += payload
+                        yield f"data: {json.dumps({'delta': payload})}\n\n"
+                    elif kind == "tool_calls":
+                        tool_calls = payload
+                if not tool_calls or tool_rounds >= MAX_TOOL_ROUNDS:
+                    used_model = candidate
+                    completed = True
+                    break
+                tool_rounds += 1
+                convo.append({
+                    "role": "assistant",
+                    "content": round_text,
+                    "tool_calls": tool_calls,
+                })
+                for tc in tool_calls:
+                    fn = tc.get("function") or {}
+                    name = fn.get("name", "")
+                    try:
+                        arguments = json.loads(fn.get("arguments") or "{}")
+                    except json.JSONDecodeError:
+                        arguments = {}
+                    yield f"data: {json.dumps({'tool_call': {'id': tc.get('id'), 'name': name, 'arguments': arguments}})}\n\n"
+                    result = await mcp_manager.call_tool(name, arguments)
+                    preview = (result.get("content") or result.get("error") or "")[:200]
+                    yield f"data: {json.dumps({'tool_result': {'id': tc.get('id'), 'name': name, 'ok': result['ok'], 'preview': preview}})}\n\n"
+                    convo.append({
+                        "role": "tool",
+                        "tool_call_id": tc.get("id"),
+                        "content": result.get("content") or result.get("error") or "",
+                    })
             break
         except Exception as exc:  # noqa: BLE001 - surface upstream errors to the client
             if emitted or idx == len(candidates) - 1:
