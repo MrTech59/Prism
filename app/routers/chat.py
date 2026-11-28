@@ -299,6 +299,11 @@ async def _stream_reply(request: ChatRequest, conversation_id: int):
                     except json.JSONDecodeError:
                         arguments = {}
                     yield f"data: {json.dumps({'tool_call': {'id': tc.get('id'), 'name': name, 'arguments': arguments}})}\n\n"
+                    from ..services import agent_view as av
+                    if av.intervention_active():
+                        yield f"data: {json.dumps({'reasoning': '⏸ Agent paused — you have control of the browser. Release control to resume.'})}\n\n"
+                        await av.wait_if_intervening()
+                        yield f"data: {json.dumps({'reasoning': '▶ Agent resumed.'})}\n\n"
                     result = await mcp_manager.call_tool(name, arguments)
                     preview = (result.get("content") or result.get("error") or "")[:200]
                     yield f"data: {json.dumps({'tool_result': {'id': tc.get('id'), 'name': name, 'ok': result['ok'], 'preview': preview}})}\n\n"

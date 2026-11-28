@@ -105,6 +105,19 @@ async def agent_view_stop():
     return {"ok": True}
 
 
+class InterveneIn(BaseModel):
+    active: bool
+
+
+@router.post("/agent-view/intervene")
+async def agent_view_intervene(body: InterveneIn):
+    """Toggle human control: pauses the chat tool loop at its next
+    tool-call boundary while the user drives the agent's browser."""
+    from ..services import agent_view as av
+    av.set_intervention(body.active)
+    return {"ok": True, "active": av.intervention_active()}
+
+
 class AgentInputIn(BaseModel):
     events: list[dict]  # {kind: click|move|wheel|text|key, fx, fy, ...}
     target_id: str | None = None

@@ -104,6 +104,9 @@
   #agent-view-img { flex: 1; min-height: 0; width: 100%; object-fit: contain; background: #000; display: block; cursor: crosshair; user-select: none; -webkit-user-drag: none; }
   #agent-view-img:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
   #agent-view-hint { font-size: 10px; color: var(--muted); }
+  #agent-view-intervene { background: none; border: 1px solid var(--border); color: var(--muted); cursor: pointer; font-size: 12px; padding: 2px 8px; border-radius: 6px; white-space: nowrap; }
+  #agent-view-intervene:hover { color: var(--text); }
+  #agent-view-intervene.active { background: #c0392b; border-color: #c0392b; color: #fff; animation: pulse 1.6s infinite; }
   @media (max-width: 860px) {
     #agent-view { position: fixed; top: 0; right: 0; bottom: 0; width: min(92vw, 560px); flex-basis: auto; z-index: 30; box-shadow: -8px 0 30px rgba(0,0,0,.5); }
   }
@@ -232,7 +235,7 @@
 </div>
 
 <div id="agent-view">
-  <div id="agent-view-bar"><span class="av-title">Agent view</span><span class="av-url"></span><span class="av-hint" id="agent-view-hint">click to focus, then type</span><button id="agent-view-close">×</button></div>
+  <div id="agent-view-bar"><span class="av-title">Agent view</span><span class="av-url"></span><span class="av-hint" id="agent-view-hint">click to focus, then type</span><button id="agent-view-intervene" title="Take control — pauses the agent">🎮 control</button><button id="agent-view-close">×</button></div>
   <img id="agent-view-img" alt="agent view" tabindex="0">
 </div>
 
@@ -1556,6 +1559,22 @@ let agentViewUrl = null;
 let agentTargetId = null;
 let agentStreamAbort = null;
 let agentStreamRetry = null;
+let agentIntervene = false;
+
+async function setAgentIntervene(on) {
+  agentIntervene = on;
+  const btn = $('agent-view-intervene');
+  btn.classList.toggle('active', on);
+  btn.textContent = on ? '⏸ you have control' : '🎮 control';
+  $('agent-view-hint').textContent = on ? 'agent paused — fix it, then release' : 'click to focus, then type';
+  try {
+    await fetch('/mcp/agent-view/intervene', {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${state.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ active: on }),
+    });
+  } catch (_) {}
+}
 
 function setAgentView(on) {
   agentViewOn = on;
@@ -1564,10 +1583,13 @@ function setAgentView(on) {
   if (agentStreamAbort) { agentStreamAbort.abort(); agentStreamAbort = null; }
   clearTimeout(agentStreamRetry);
   if (on) startAgentStream();
-  else fetch('/mcp/agent-view/stop', {
-    method: 'POST',
-    headers: { 'Authorization': `Bearer ${state.token}` },
-  }).catch(() => {});
+  else {
+    if (agentIntervene) setAgentIntervene(false);
+    fetch('/mcp/agent-view/stop', {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${state.token}` },
+    }).catch(() => {});
+  }
 }
 
 function handleAgentFrame(f) {
@@ -1617,6 +1639,7 @@ async function startAgentStream() {
 
 $('agent-view-btn').onclick = () => setAgentView(!agentViewOn);
 $('agent-view-close').onclick = () => setAgentView(false);
+$('agent-view-intervene').onclick = () => setAgentIntervene(!agentIntervene);
 
 // ---------- Agent view input forwarding ----------
 const AGENT_KEYS = new Set(['Enter','Backspace','Tab','Escape','Delete','ArrowLeft','ArrowUp','ArrowRight','ArrowDown','Home','End','PageUp','PageDown']);

@@ -37,6 +37,41 @@ _sticky_target_id: str | None = None
 def current_target_id() -> str | None:
     return _sticky_target_id
 
+
+# ---------- human intervention ----------
+#
+# When the user takes control of the agent's browser from the dashboard,
+# the chat tool loop pauses at the next tool-call boundary until the
+# user releases control. The agent then continues from whatever state
+# the human left the page in.
+
+_intervention_active = False
+
+
+def intervention_active() -> bool:
+    return _intervention_active
+
+
+def set_intervention(active: bool) -> None:
+    global _intervention_active
+    _intervention_active = active
+    log.info("agent view intervention %s", "ON" if active else "OFF")
+
+
+async def wait_if_intervening() -> bool:
+    """Block while human intervention is active.
+
+    Returns True if it actually waited. Cancelled if the chat request
+    is aborted, so the loop never hangs past the user's stop button.
+    """
+    if not _intervention_active:
+        return False
+    waited = False
+    while _intervention_active:
+        waited = True
+        await asyncio.sleep(0.25)
+    return waited
+
 # DOM key -> (windowsVirtualKeyCode, code)
 _KEY_CODES = {
     "Enter": (13, "Enter"),
