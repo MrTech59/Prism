@@ -92,6 +92,7 @@
   .bubble th { background: #2a2a2a; }
 
   #mic-btn.recording { background: #c0392b; border-color: #c0392b; color: #fff; animation: pulse 1.2s infinite; }
+  #voice-btn.active { background: var(--accent); border-color: var(--accent); color: #000; animation: pulse 1.6s infinite; }
   @keyframes pulse { 50% { opacity: 0.6; } }
   .speak-btn { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 14px; padding: 2px 6px; border-radius: 6px; margin-top: 6px; }
   .speak-btn:hover { color: var(--text); background: #333; }
@@ -307,6 +308,7 @@
         <input type="file" id="file-input" accept="image/png,image/jpeg,image/webp,image/gif,.txt,.md,.markdown,.csv,.json,.pdf,.log,.py,.js,.ts,.tsx,.jsx,.html,.htm,.css,.xml,.yaml,.yml,.sql,.env,.ini,.cfg,.sh" multiple hidden>
         <button class="model-chip" id="model-chip" title="Switch model">…</button>
         <button class="icon" id="mic-btn" title="Voice input"><svg class="ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg></button>
+        <button class="icon" id="voice-btn" title="Voice conversation — talk hands-free"><svg class="ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg></button>
         <button id="stop-btn" class="hidden" title="Stop generating"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button>
         <button id="send-btn">Send</button>
       </div>
@@ -636,7 +638,7 @@ async function streamResponse(url, body, bubble, contentCol, aiMsg, refreshOnDon
           if (!gotContent) { gotContent = true; if (shimmer.parentNode) shimmer.remove(); }
           fullText += data.delta;
           bubble.innerHTML = md(fullText);
-          if ($('auto-speak').checked) {
+          if (autoSpeakOn()) {
             const { sentences, next } = extractReadySentences(fullText, spokenUpTo);
             for (const s of sentences) enqueueSpeech(s);
             spokenUpTo = next;
@@ -650,7 +652,7 @@ async function streamResponse(url, body, bubble, contentCol, aiMsg, refreshOnDon
             thinkingDetails.querySelector('summary').textContent = 'Thought process';
           }
           if (fullText) addSpeakBtn(bubble, fullText);
-          if ($('auto-speak').checked) {
+          if (autoSpeakOn()) {
             const rest = fullText.slice(spokenUpTo);
             if (rest.trim()) enqueueSpeech(rest);
           }
@@ -889,6 +891,19 @@ function addSpeakBtn(container, text) {
 // Sentence-level speech queue: clips are fetched and played in order
 const speechQueue = [];
 let speechActive = false;
+let activeClip = null; // { audio, done } — currently playing TTS clip
+
+const autoSpeakOn = () => voiceMode || $('auto-speak').checked;
+
+function interruptSpeech() {
+  speechQueue.length = 0;
+  if (activeClip) {
+    const c = activeClip;
+    activeClip = null;
+    try { c.audio.pause(); } catch (_) {}
+    c.done();
+  }
+}
 
 function enqueueSpeech(text) {
   const clean = stripMarkdown(text).trim();
@@ -906,18 +921,21 @@ async function pumpSpeech() {
 }
 
 function speakClip(text) {
-  return (async () => {
-    const res = await api('/voice/speak', {
+  return new Promise((resolve) => {
+    api('/voice/speak', {
       method: 'POST',
       body: JSON.stringify({ text, voice: state.voice || null }),
-    });
-    const blob = await res.blob();
-    const audio = new Audio(URL.createObjectURL(blob));
-    await new Promise((resolve) => {
-      audio.onended = audio.onerror = resolve;
-      audio.play();
-    });
-  })();
+    }).then(r => r.blob()).then(blob => {
+      const audio = new Audio(URL.createObjectURL(blob));
+      const done = () => {
+        if (activeClip && activeClip.audio === audio) activeClip = null;
+        resolve();
+      };
+      activeClip = { audio, done };
+      audio.onended = audio.onerror = done;
+      audio.play().catch(done);
+    }).catch(() => resolve());
+  });
 }
 
 function stripMarkdown(s) {
@@ -962,6 +980,7 @@ async function speak(text, btn = null) {
 
 let recState = null;
 $('mic-btn').onclick = async () => {
+  if (voiceMode) return; // push-to-talk disabled during voice conversation
   if (recState) { stopRecording(); return; }
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -1037,6 +1056,124 @@ async function transcribeBlob(wavBlob) {
     alert(`Transcription failed: ${e.message}`);
   } finally {
     $('mic-btn').innerHTML = svgIcon('mic', 15);
+  }
+}
+
+// ---------- Voice conversation mode ----------
+// Continuous mic + energy VAD: detects when you start/stop talking,
+// transcribes each utterance, auto-sends it, and speaks the reply.
+// Talking while the AI speaks interrupts it (barge-in).
+let voiceMode = false;
+let vs = null;
+
+$('voice-btn').onclick = async () => {
+  if (voiceMode) { stopVoiceMode(); return; }
+  try { await startVoiceMode(); }
+  catch (e) { alert(`Microphone access failed: ${e.message}`); }
+};
+
+async function startVoiceMode() {
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+  });
+  const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  const source = audioCtx.createMediaStreamSource(stream);
+  const processor = audioCtx.createScriptProcessor(4096, 1, 1);
+  const st = {
+    stream, audioCtx, source, processor,
+    chunks: [], mode: 'idle', silenceMs: 0, voiceMs: 0,
+  };
+  processor.onaudioprocess = (e) => voiceProcess(st, e.inputBuffer.getChannelData(0));
+  source.connect(processor);
+  processor.connect(audioCtx.destination);
+  vs = st;
+  voiceMode = true;
+  $('voice-btn').classList.add('active');
+}
+
+function stopVoiceMode() {
+  voiceMode = false;
+  $('voice-btn').classList.remove('active');
+  interruptSpeech();
+  if (vs) {
+    vs.processor.disconnect();
+    vs.source.disconnect();
+    vs.stream.getTracks().forEach(t => t.stop());
+    vs.audioCtx.close();
+    vs = null;
+  }
+}
+window.addEventListener('beforeunload', stopVoiceMode);
+
+function voiceProcess(st, data) {
+  let sum = 0;
+  for (let i = 0; i < data.length; i++) sum += data[i] * data[i];
+  const rms = Math.sqrt(sum / data.length);
+  const blockMs = (data.length / st.audioCtx.sampleRate) * 1000;
+  const ttsActive = speechActive || speechQueue.length > 0 || !!activeClip;
+  const startThresh = ttsActive ? 0.045 : 0.012;
+  const sustainMs = ttsActive ? 450 : 280;
+
+  if (st.mode === 'idle') {
+    if (rms > startThresh) { st.mode = 'maybe'; st.voiceMs = blockMs; }
+  } else if (st.mode === 'maybe') {
+    if (rms > startThresh * 0.7) {
+      st.voiceMs += blockMs;
+      if (st.voiceMs >= sustainMs) beginUtterance(st, data, ttsActive);
+    } else {
+      st.mode = 'idle';
+    }
+  } else {
+    st.chunks.push(new Float32Array(data));
+    if (rms < 0.006) st.silenceMs += blockMs; else st.silenceMs = 0;
+    const totalMs = (st.chunks.reduce((a, c) => a + c.length, 0) / st.audioCtx.sampleRate) * 1000;
+    if (st.silenceMs > 1100 || totalMs > 30000) endUtterance(st);
+  }
+}
+
+function beginUtterance(st, data, wasTts) {
+  st.mode = 'utterance';
+  st.chunks = [new Float32Array(data)];
+  st.silenceMs = 0;
+  if (wasTts) {
+    interruptSpeech();
+    if (state.abortCtrl) state.abortCtrl.abort();
+  }
+}
+
+function endUtterance(st) {
+  const totalMs = (st.chunks.reduce((a, c) => a + c.length, 0) / st.audioCtx.sampleRate) * 1000;
+  const wav = encodeWAV(st.chunks, st.audioCtx.sampleRate);
+  st.chunks = [];
+  st.mode = 'idle';
+  st.silenceMs = 0;
+  if (totalMs < 400) return; // too short — likely a noise blip
+  voiceTranscribe(wav);
+}
+
+async function voiceTranscribe(wavBlob) {
+  try {
+    const fd = new FormData();
+    fd.append('file', wavBlob, 'speech.wav');
+    const res = await fetch('/voice/transcribe', {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${state.token}` },
+      body: fd,
+    });
+    if (!res.ok) throw new Error(await res.text());
+    const { text } = await res.json();
+    const t = (text || '').trim();
+    if (!t || !voiceMode) return;
+    // Wait for any in-flight reply before sending
+    for (let i = 0; i < 300 && state.streaming; i++) {
+      await new Promise(r => setTimeout(r, 300));
+    }
+    if (!voiceMode) return;
+    $('composer').value = t;
+    autoResize();
+    await send();
+  } catch (e) {
+    console.warn('Voice transcription failed:', e.message);
   }
 }
 
