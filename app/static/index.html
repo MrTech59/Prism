@@ -1552,42 +1552,67 @@ $('mcp-save').onclick = async () => {
 
 // ---------- Agent view (live browser preview) ----------
 let agentViewOn = false;
-let agentViewTimer = null;
 let agentViewUrl = null;
 let agentTargetId = null;
-let agentLastFresh = 0;
+let agentStreamAbort = null;
+let agentStreamRetry = null;
 
 function setAgentView(on) {
   agentViewOn = on;
   $('agent-view').classList.toggle('active', on);
   $('agent-view-btn').classList.toggle('active', on);
-  clearTimeout(agentViewTimer);
-  if (on) pollAgentView();
+  if (agentStreamAbort) { agentStreamAbort.abort(); agentStreamAbort = null; }
+  clearTimeout(agentStreamRetry);
+  if (on) startAgentStream();
   else fetch('/mcp/agent-view/stop', {
     method: 'POST',
     headers: { 'Authorization': `Bearer ${state.token}` },
   }).catch(() => {});
 }
 
-async function pollAgentView() {
-  if (!agentViewOn) return;
-  const fresh = Date.now() - agentLastFresh > 15000;
-  if (fresh) agentLastFresh = Date.now();
+function handleAgentFrame(f) {
+  agentTargetId = f.target || agentTargetId;
+  if (f.url) $('agent-view-bar').querySelector('.av-url').textContent = f.url;
+  if (f.img) {
+    if (agentViewUrl) URL.revokeObjectURL(agentViewUrl);
+    agentViewUrl = 'data:image/jpeg;base64,' + f.img;
+    $('agent-view-img').src = agentViewUrl;
+  }
+}
+
+async function startAgentStream() {
+  agentStreamAbort = new AbortController();
   try {
-    const res = await fetch('/mcp/agent-view' + (fresh ? '?fresh=1' : ''), {
+    const res = await fetch('/mcp/agent-view/stream', {
       headers: { 'Authorization': `Bearer ${state.token}` },
+      signal: agentStreamAbort.signal,
     });
-    if (res.ok) {
-      const blob = await res.blob();
-      if (agentViewUrl) URL.revokeObjectURL(agentViewUrl);
-      agentViewUrl = URL.createObjectURL(blob);
-      $('agent-view-img').src = agentViewUrl;
-      const pageUrl = res.headers.get('X-Page-Url');
-      if (pageUrl) $('agent-view-bar').querySelector('.av-url').textContent = pageUrl;
-      agentTargetId = res.headers.get('X-Target-Id') || agentTargetId;
+    if (!res.ok || !res.body) throw new Error('stream failed: ' + res.status);
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    while (agentViewOn) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let idx;
+      while ((idx = buf.indexOf('\n\n')) >= 0) {
+        const chunk = buf.slice(0, idx);
+        buf = buf.slice(idx + 2);
+        let event = 'message', data = '';
+        for (const line of chunk.split('\n')) {
+          if (line.startsWith('event:')) event = line.slice(6).trim();
+          else if (line.startsWith('data:')) data += line.slice(5).trimStart();
+        }
+        if (event === 'frame' && data) {
+          try { handleAgentFrame(JSON.parse(data)); } catch (_) {}
+        }
+      }
     }
-  } catch (_) { /* keep polling */ }
-  agentViewTimer = setTimeout(pollAgentView, 1000);
+  } catch (e) {
+    if (e.name === 'AbortError') return;
+  }
+  if (agentViewOn) agentStreamRetry = setTimeout(startAgentStream, 2000);
 }
 
 $('agent-view-btn').onclick = () => setAgentView(!agentViewOn);

@@ -1,7 +1,7 @@
 import re
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import HTMLResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from ..auth import require_auth
@@ -79,6 +79,21 @@ async def agent_view(fresh: bool = False):
     return Response(
         content=jpeg, media_type="image/jpeg",
         headers={"X-Page-Url": url, "X-Target-Id": av.current_target_id() or ""},
+    )
+
+
+@router.get("/agent-view/stream")
+async def agent_view_stream():
+    """SSE stream of live browser frames (pushes only on change)."""
+    from ..services import agent_view as av
+    return StreamingResponse(
+        av.frame_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
     )
 
 

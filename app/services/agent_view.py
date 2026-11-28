@@ -340,6 +340,60 @@ async def stop_view() -> None:
         await _stop_screencast(sess)
 
 
+async def frame_stream():
+    """SSE generator: pushes the latest screencast frame whenever the
+    agent's page changes. Server-side this is a ~10Hz check of the
+    buffered frame, so it only emits on actual changes."""
+    last_ts = 0.0
+    last_fresh = 0.0
+    last_send = 0.0
+    try:
+        while True:
+            now = time.monotonic()
+            fresh = now - last_fresh > 15.0
+            if fresh:
+                last_fresh = now
+            target = await _current_target(fresh=fresh)
+            if target is None:
+                yield ": no-target\n\n"
+                await asyncio.sleep(1.0)
+                continue
+            tid = target.get("id") or target["webSocketDebuggerUrl"]
+            try:
+                _, sess = await _get_session(target)
+                for other_id, other in list(_sessions.items()):
+                    if other_id != tid and other.get("screencast"):
+                        asyncio.create_task(_stop_screencast(other))
+                if not sess.get("screencast"):
+                    await _cdp(sess, "Page.startScreencast", {
+                        "format": "jpeg", "quality": 60,
+                        "maxWidth": 1280, "maxHeight": 800,
+                        "everyNthFrame": 1,
+                    }, timeout=CAPTURE_TIMEOUT)
+                    sess["screencast"] = True
+                    sess["frame"] = None
+            except Exception as exc:  # noqa: BLE001
+                log.debug("stream setup failed: %r", exc)
+                await asyncio.sleep(1.0)
+                continue
+            frame = sess.get("frame")
+            if frame is not None and frame[0] != last_ts:
+                last_ts = frame[0]
+                last_send = now
+                payload = json.dumps({
+                    "url": target.get("url", ""),
+                    "target": tid,
+                    "img": base64.b64encode(frame[1]).decode("ascii"),
+                })
+                yield f"event: frame\ndata: {payload}\n\n"
+            elif now - last_send > 5.0:
+                last_send = now
+                yield ": ka\n\n"
+            await asyncio.sleep(0.1)
+    finally:
+        await stop_view()
+
+
 # ---------- input forwarding ----------
 
 
