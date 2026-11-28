@@ -13,12 +13,16 @@ class SettingsOut(BaseModel):
     primary_model: str
     secondary_model: str | None
     nim_key_set: bool
+    code_exec_backend: str
+    code_exec_image: str
 
 
 class SettingsIn(BaseModel):
     primary_model: str | None = None
     secondary_model: str | None = None
     api_key: str | None = None  # empty string clears the custom key
+    code_exec_backend: str | None = None  # "local" | "docker"
+    code_exec_image: str | None = None
 
 
 @router.get("", response_model=SettingsOut)
@@ -30,6 +34,8 @@ def get_settings_view():
         primary_model=get_app_setting("primary_model") or settings.nim_chat_model,
         secondary_model=secondary,
         nim_key_set=bool(get_app_setting("nim_api_key")),
+        code_exec_backend=get_app_setting("code_exec_backend") or "local",
+        code_exec_image=get_app_setting("code_exec_image") or "python:3.12-slim",
     )
 
 
@@ -41,6 +47,13 @@ def update_settings(body: SettingsIn):
         set_app_setting("secondary_model", body.secondary_model.strip())
     if body.api_key is not None:
         set_app_setting("nim_api_key", body.api_key.strip())
+    if body.code_exec_backend is not None:
+        backend = body.code_exec_backend.strip().lower()
+        if backend not in ("local", "docker"):
+            raise HTTPException(status_code=400, detail="code_exec_backend must be 'local' or 'docker'")
+        set_app_setting("code_exec_backend", backend)
+    if body.code_exec_image is not None:
+        set_app_setting("code_exec_image", body.code_exec_image.strip())
     return {"ok": True}
 
 

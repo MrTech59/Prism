@@ -12,6 +12,7 @@ class ConversationOut(BaseModel):
     title: str
     created_at: str
     updated_at: str
+    project_id: int | None = None
 
 
 class ConversationUpdate(BaseModel):
@@ -22,7 +23,7 @@ class ConversationUpdate(BaseModel):
 def list_conversations(limit: int = 50, offset: int = 0):
     with get_db() as conn:
         rows = conn.execute(
-            "SELECT id, title, created_at, updated_at FROM conversations "
+            "SELECT id, title, created_at, updated_at, project_id FROM conversations "
             "ORDER BY updated_at DESC LIMIT ? OFFSET ?",
             (limit, offset),
         ).fetchall()
@@ -34,7 +35,7 @@ def create_conversation():
     with get_db() as conn:
         cur = conn.execute("INSERT INTO conversations (title) VALUES ('New chat')")
         row = conn.execute(
-            "SELECT id, title, created_at, updated_at FROM conversations WHERE id = ?",
+            "SELECT id, title, created_at, updated_at, project_id FROM conversations WHERE id = ?",
             (cur.lastrowid,),
         ).fetchone()
     return dict(row)
@@ -44,7 +45,7 @@ def create_conversation():
 def get_conversation(conversation_id: int):
     with get_db() as conn:
         row = conn.execute(
-            "SELECT id, title, created_at, updated_at FROM conversations WHERE id = ?",
+            "SELECT id, title, created_at, updated_at, project_id FROM conversations WHERE id = ?",
             (conversation_id,),
         ).fetchone()
     if row is None:
@@ -61,7 +62,7 @@ def rename_conversation(conversation_id: int, body: ConversationUpdate):
         if cur.rowcount == 0:
             raise HTTPException(status_code=404, detail="Conversation not found")
         row = conn.execute(
-            "SELECT id, title, created_at, updated_at FROM conversations WHERE id = ?",
+            "SELECT id, title, created_at, updated_at, project_id FROM conversations WHERE id = ?",
             (conversation_id,),
         ).fetchone()
     return dict(row)

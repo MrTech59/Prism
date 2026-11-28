@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from ..auth import require_auth
 from ..config import get_settings
 from ..db import get_db
-from ..services import documents, mcp_manager, nim
+from ..services import codeexec, documents, mcp_manager, memory, nim
 from ..settings_store import get_app_setting
 
 import logging
@@ -250,6 +250,7 @@ async def _stream_reply(request: ChatRequest, conversation_id: int):
             mcp_tools = await mcp_manager.openai_tools()
         except Exception as exc:  # noqa: BLE001
             log.warning("Failed to load MCP tools: %s", exc)
+        mcp_tools = mcp_tools + memory.TOOL_DEFS + codeexec.TOOL_DEFS
 
     full_response = ""
     used_model = model
@@ -262,6 +263,9 @@ async def _stream_reply(request: ChatRequest, conversation_id: int):
         emitted = False
         tool_rounds = 0
         convo = list(messages)
+        mem_block = memory.system_block(request.message) if not include_images else None
+        if mem_block:
+            convo.insert(0, {"role": "system", "content": mem_block})
         try:
             while True:
                 round_text = ""
@@ -307,7 +311,12 @@ async def _stream_reply(request: ChatRequest, conversation_id: int):
                         yield f"data: {json.dumps({'reasoning': '⏸ Agent paused — you have control of the browser. Release control to resume.'})}\n\n"
                         await av.wait_if_intervening()
                         yield f"data: {json.dumps({'reasoning': '▶ Agent resumed.'})}\n\n"
-                    result = await mcp_manager.call_tool(name, arguments)
+                    if name.startswith("memory__"):
+                        result = memory.handle_tool(name, arguments)
+                    elif name == "run_code":
+                        result = {"ok": True, "content": await codeexec.run_code(str(arguments.get("code", "")))}
+                    else:
+                        result = await mcp_manager.call_tool(name, arguments)
                     preview = (result.get("content") or result.get("error") or "")[:200]
                     yield f"data: {json.dumps({'tool_result': {'id': tc.get('id'), 'name': name, 'ok': result['ok'], 'preview': preview}})}\n\n"
                     convo.append({

@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import get_settings
 from .db import init_db
-from .routers import chat, conversations, mcp, schedule, settings, uploads, voice
+from .routers import chat, conversations, mcp, memory, projects, schedule, settings, uploads, voice
 from .services import scheduler, telegram_bot
 
 
@@ -38,6 +38,8 @@ app.include_router(uploads.router)
 app.include_router(voice.router)
 app.include_router(settings.router)
 app.include_router(schedule.router)
+app.include_router(projects.router)
+app.include_router(memory.router)
 app.include_router(mcp.router)
 app.include_router(mcp.public_router)
 

@@ -53,6 +53,20 @@ CREATE TABLE IF NOT EXISTS scheduled_tasks (
     last_run TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+CREATE TABLE IF NOT EXISTS projects (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS memories (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    content TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    last_used TEXT,
+    use_count INTEGER NOT NULL DEFAULT 0
+);
 """
 
 
@@ -79,3 +93,6 @@ def get_db():
 def init_db() -> None:
     with get_db() as conn:
         conn.executescript(SCHEMA)
+        cols = [r["name"] for r in conn.execute("PRAGMA table_info(conversations)")]
+        if "project_id" not in cols:
+            conn.execute("ALTER TABLE conversations ADD COLUMN project_id INTEGER")
