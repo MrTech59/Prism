@@ -410,13 +410,31 @@ fun MessageBubble(
 }
 
 @Composable
+fun PulsingLine(alpha: Float) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp)
+            .height(2.dp)
+            .alpha(alpha)
+            .background(Color(0xFF10A37F)),
+    )
+}
+
+@Composable
 fun StreamingBubble(reasoning: String, content: String) {
-    val pulse = rememberInfiniteTransition(label = "avatarPulse")
+    val pulse = rememberInfiniteTransition(label = "streamPulse")
     val avatarAlpha by pulse.animateFloat(
         initialValue = 0.55f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
         label = "avatarAlpha",
+    )
+    val lineAlpha by pulse.animateFloat(
+        initialValue = 0.25f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
+        label = "lineAlpha",
     )
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
@@ -439,20 +457,10 @@ fun StreamingBubble(reasoning: String, content: String) {
             }
             if (content.isEmpty() && reasoning.isEmpty()) {
                 Text("Thinking…", color = Muted)
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                    color = Color(0xFF10A37F),
-                    trackColor = Color(0xFF2A2A2A),
-                )
+                PulsingLine(lineAlpha)
             } else {
                 MarkdownText(content.ifEmpty { "…" })
-                if (content.isEmpty()) {
-                    LinearProgressIndicator(
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                        color = Color(0xFF10A37F),
-                        trackColor = Color(0xFF2A2A2A),
-                    )
-                }
+                if (content.isEmpty()) PulsingLine(lineAlpha)
             }
         }
     }
