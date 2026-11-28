@@ -94,12 +94,17 @@
   #mic-btn.recording { background: #c0392b; border-color: #c0392b; color: #fff; animation: pulse 1.2s infinite; }
   #voice-btn.active { background: var(--accent); border-color: var(--accent); color: #000; animation: pulse 1.6s infinite; }
   #agent-view-btn.active { background: var(--accent); border-color: var(--accent); color: #000; }
-  #agent-view { position: fixed; right: 16px; bottom: 90px; width: 300px; max-height: 380px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; z-index: 20; box-shadow: 0 8px 30px rgba(0,0,0,.5); display: flex; flex-direction: column; }
-  #agent-view.hidden { display: none; }
-  #agent-view-bar { display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--border); }
+  #agent-view { display: none; flex-direction: column; flex: 0 0 50%; min-width: 340px; order: 3; background: var(--panel); border-left: 1px solid var(--border); }
+  #agent-view.active { display: flex; }
+  #agent-view-bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--border); }
+  #agent-view-bar .av-title { flex-shrink: 0; }
+  #agent-view-bar .av-url { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--accent); }
   #agent-view-bar button { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 14px; }
   #agent-view-bar button:hover { color: var(--text); }
-  #agent-view-img { width: 100%; display: block; background: #000; }
+  #agent-view-img { flex: 1; min-height: 0; width: 100%; object-fit: contain; background: #000; display: block; }
+  @media (max-width: 860px) {
+    #agent-view { position: fixed; top: 0; right: 0; bottom: 0; width: min(92vw, 560px); flex-basis: auto; z-index: 30; box-shadow: -8px 0 30px rgba(0,0,0,.5); }
+  }
   @keyframes pulse { 50% { opacity: 0.6; } }
   .speak-btn { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 14px; padding: 2px 6px; border-radius: 6px; margin-top: 6px; }
   .speak-btn:hover { color: var(--text); background: #333; }
@@ -224,8 +229,8 @@
   </div>
 </div>
 
-<div id="agent-view" class="hidden">
-  <div id="agent-view-bar"><span>Agent view — live browser</span><button id="agent-view-close">×</button></div>
+<div id="agent-view">
+  <div id="agent-view-bar"><span class="av-title">Agent view</span><span class="av-url"></span><button id="agent-view-close">×</button></div>
   <img id="agent-view-img" alt="agent view">
 </div>
 
@@ -1550,7 +1555,7 @@ let agentViewUrl = null;
 
 function setAgentView(on) {
   agentViewOn = on;
-  $('agent-view').classList.toggle('hidden', !on);
+  $('agent-view').classList.toggle('active', on);
   $('agent-view-btn').classList.toggle('active', on);
   clearTimeout(agentViewTimer);
   if (on) pollAgentView();
@@ -1567,6 +1572,8 @@ async function pollAgentView() {
       if (agentViewUrl) URL.revokeObjectURL(agentViewUrl);
       agentViewUrl = URL.createObjectURL(blob);
       $('agent-view-img').src = agentViewUrl;
+      const pageUrl = res.headers.get('X-Page-Url');
+      if (pageUrl) $('agent-view-bar').querySelector('.av-url').textContent = pageUrl;
     }
   } catch (_) { /* keep polling */ }
   agentViewTimer = setTimeout(pollAgentView, 2000);

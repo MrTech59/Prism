@@ -75,8 +75,8 @@ async def agent_view():
     result = await av.capture_view()
     if result is None:
         raise HTTPException(status_code=503, detail="No browser view available")
-    jpeg, _url = result
-    return Response(content=jpeg, media_type="image/jpeg")
+    jpeg, url = result
+    return Response(content=jpeg, media_type="image/jpeg", headers={"X-Page-Url": url})
 
 
 # ---------- OAuth (for protected-resource MCP servers like picoclaw) ----------
