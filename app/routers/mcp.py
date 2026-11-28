@@ -69,25 +69,37 @@ async def call_tool(body: ToolCallIn):
 
 
 @router.get("/agent-view")
-async def agent_view():
+async def agent_view(fresh: bool = False):
     """Live viewport JPEG of the remote browser agent's current page."""
     from ..services import agent_view as av
-    result = await av.capture_view()
+    result = await av.capture_view(fresh=fresh)
     if result is None:
         raise HTTPException(status_code=503, detail="No browser view available")
     jpeg, url = result
-    return Response(content=jpeg, media_type="image/jpeg", headers={"X-Page-Url": url})
+    return Response(
+        content=jpeg, media_type="image/jpeg",
+        headers={"X-Page-Url": url, "X-Target-Id": av.current_target_id() or ""},
+    )
+
+
+@router.post("/agent-view/stop")
+async def agent_view_stop():
+    """Stop the browser screencast when the panel is closed."""
+    from ..services import agent_view as av
+    await av.stop_view()
+    return {"ok": True}
 
 
 class AgentInputIn(BaseModel):
     events: list[dict]  # {kind: click|move|wheel|text|key, fx, fy, ...}
+    target_id: str | None = None
 
 
 @router.post("/agent-view/input")
 async def agent_view_input(body: AgentInputIn):
     """Forward click/scroll/typing events to the agent's browser page."""
     from ..services import agent_view as av
-    ok = await av.send_input(body.events[:50])
+    ok = await av.send_input(body.events[:50], body.target_id)
     if not ok:
         raise HTTPException(status_code=503, detail="No browser view available")
     return {"ok": True}

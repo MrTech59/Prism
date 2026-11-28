@@ -4,6 +4,13 @@ Captures viewport JPEGs of whichever page the MCP browser tools are
 currently using (CloakBrowser via CDP), and forwards click/scroll/type
 events back so the dashboard's agent-view panel can be used to take
 over the agent's browser.
+
+Performance notes:
+- One persistent websocket per page target (sessions are reused across
+  polls and input events instead of a handshake per request).
+- The current target is sticky: once we know which page the agent is
+  on we keep using it, only asking the MCP layer occasionally (the
+  frontend sends ?fresh=1 every ~15s to resync).
 """
 
 import asyncio
@@ -20,8 +27,15 @@ log = logging.getLogger(__name__)
 CDP_BASE = "http://192.168.3.137:9222"
 CAPTURE_TIMEOUT = 10.0
 INPUT_TIMEOUT = 8.0
-URL_HINT_TTL = 5.0
+URL_HINT_TTL = 10.0
+VIEWPORT_TTL = 2.0
 _url_hint_cache: tuple[float, str | None] = (0.0, None)
+_sessions: dict[str, dict] = {}
+_sticky_target_id: str | None = None
+
+
+def current_target_id() -> str | None:
+    return _sticky_target_id
 
 # DOM key -> (windowsVirtualKeyCode, code)
 _KEY_CODES = {
@@ -46,11 +60,11 @@ def _targets() -> list[dict]:
         return json.loads(resp.read())
 
 
-async def _agent_page_url() -> str | None:
+async def _agent_page_url(force: bool = False) -> str | None:
     """Ask the MCP layer which page the agent is on (best effort, cached)."""
     global _url_hint_cache
     ts, hint = _url_hint_cache
-    if time.monotonic() - ts < URL_HINT_TTL:
+    if not force and time.monotonic() - ts < URL_HINT_TTL:
         return hint
     try:
         from . import mcp_manager
@@ -80,59 +94,250 @@ def _pick_target(pages: list[dict], url_hint: str | None) -> dict | None:
     return pages[0]
 
 
-async def _current_target() -> dict | None:
+async def _page_targets() -> list[dict]:
     try:
         targets = await asyncio.to_thread(_targets)
     except Exception as exc:  # noqa: BLE001
         log.debug("CDP target list failed: %r", exc)
-        return None
-    pages = [
+        return []
+    return [
         t for t in targets
         if t.get("type") == "page"
         and t.get("webSocketDebuggerUrl")
         and t.get("url", "").startswith(("http://", "https://"))
     ]
-    return _pick_target(pages, await _agent_page_url())
 
 
-async def _screenshot(target: dict) -> bytes | None:
+async def _current_target(fresh: bool = False) -> dict | None:
+    """Pick the page the agent is using.
+
+    Sticky fast-path: reuse the last known target id so we don't have to
+    ask the MCP layer on every poll. `fresh` bypasses the sticky target
+    and the URL-hint cache (used for periodic resync).
+    """
+    global _sticky_target_id
+    pages = await _page_targets()
+    if not pages:
+        _sticky_target_id = None
+        return None
+    if not fresh and _sticky_target_id:
+        for t in pages:
+            if t.get("id") == _sticky_target_id:
+                return t
+        _sticky_target_id = None
+    hint = await _agent_page_url(force=fresh)
+    target = _pick_target(pages, hint)
+    if target is not None:
+        _sticky_target_id = target.get("id")
+    return target
+
+
+# ---------- persistent CDP sessions ----------
+
+
+async def _send(sess: dict, payload: str) -> None:
+    async with sess["send_lock"]:
+        await sess["ws"].send(payload)
+
+
+async def _session_reader(tid: str, sess: dict) -> None:
     try:
-        async with websockets.connect(
-            target["webSocketDebuggerUrl"], max_size=20 * 1024 * 1024
-        ) as ws:
-            await ws.send(json.dumps({
-                "id": 1,
-                "method": "Page.captureScreenshot",
-                "params": {"format": "jpeg", "quality": 55},
-            }))
-            deadline = asyncio.get_running_loop().time() + CAPTURE_TIMEOUT
-            while True:
-                remaining = deadline - asyncio.get_running_loop().time()
-                if remaining <= 0:
-                    return None
-                raw = await asyncio.wait_for(ws.recv(), timeout=remaining)
+        async for raw in sess["ws"]:
+            try:
                 msg = json.loads(raw)
-                if msg.get("id") == 1:
-                    if "result" not in msg:
-                        return None
-                    return base64.b64decode(msg["result"]["data"])
+            except Exception:  # noqa: BLE001
+                continue
+            if msg.get("method") == "Page.screencastFrame":
+                params = msg.get("params") or {}
+                data = params.get("data")
+                if data:
+                    try:
+                        sess["frame"] = (time.monotonic(), base64.b64decode(data))
+                    except Exception:  # noqa: BLE001
+                        pass
+                sid = params.get("sessionId")
+                if sid is not None:
+                    sess["ack_mid"] = sess.get("ack_mid", 0) - 1
+                    try:
+                        await _send(sess, json.dumps({
+                            "id": sess["ack_mid"],
+                            "method": "Page.screencastFrameAck",
+                            "params": {"sessionId": sid},
+                        }))
+                    except Exception:  # noqa: BLE001
+                        pass
+                continue
+            rid = msg.get("id")
+            fut = sess["pending"].pop(rid, None)
+            if fut is not None and not fut.done():
+                fut.set_result(msg)
     except Exception as exc:  # noqa: BLE001
-        log.debug("CDP screenshot failed: %r", exc)
+        log.debug("CDP session %s closed: %r", tid, exc)
+    finally:
+        sess["closed"] = True
+        for fut in sess["pending"].values():
+            if not fut.done():
+                fut.set_exception(ConnectionError("CDP session closed"))
+        sess["pending"].clear()
+        _sessions.pop(tid, None)
+
+
+async def _get_session(target: dict) -> tuple[str, dict]:
+    tid = target.get("id") or target["webSocketDebuggerUrl"]
+    sess = _sessions.get(tid)
+    if sess is not None and not sess.get("closed"):
+        return tid, sess
+    ws = await websockets.connect(
+        target["webSocketDebuggerUrl"],
+        max_size=50 * 1024 * 1024,
+        ping_interval=20,
+    )
+    sess = {
+        "ws": ws, "pending": {}, "mid": 0, "closed": False,
+        "send_lock": asyncio.Lock(),
+        "viewport": None,  # (monotonic_ts, width, height)
+        "screencast": False,
+        "frame": None,  # (monotonic_ts, jpeg_bytes)
+        "ack_mid": 0,
+    }
+    _sessions[tid] = sess
+    sess["reader"] = asyncio.create_task(_session_reader(tid, sess))
+    return tid, sess
+
+
+async def _drop_session(tid: str) -> None:
+    sess = _sessions.pop(tid, None)
+    if sess is None:
+        return
+    sess["closed"] = True
+    reader = sess.get("reader")
+    if reader is not None:
+        reader.cancel()
+    try:
+        await sess["ws"].close()
+    except Exception:  # noqa: BLE001
+        pass
+    for fut in sess["pending"].values():
+        if not fut.done():
+            fut.set_exception(ConnectionError("CDP session dropped"))
+    sess["pending"].clear()
+
+
+async def _cdp(sess: dict, method: str, params: dict | None = None,
+              timeout: float = INPUT_TIMEOUT) -> dict:
+    loop = asyncio.get_running_loop()
+    sess["mid"] += 1
+    mid = sess["mid"]
+    fut = loop.create_future()
+    sess["pending"][mid] = fut
+    await _send(sess, json.dumps({"id": mid, "method": method, "params": params or {}}))
+    msg = await asyncio.wait_for(fut, timeout=timeout)
+    return msg
+
+
+async def _cdp_many(sess: dict, ops: list[tuple[str, dict]]) -> None:
+    """Pipeline a batch of commands and wait for all responses."""
+    loop = asyncio.get_running_loop()
+    futs = []
+    for method, params in ops:
+        sess["mid"] += 1
+        mid = sess["mid"]
+        fut = loop.create_future()
+        sess["pending"][mid] = fut
+        futs.append(fut)
+        await _send(sess, json.dumps({"id": mid, "method": method, "params": params}))
+    await asyncio.wait_for(asyncio.gather(*futs), timeout=INPUT_TIMEOUT)
+
+
+async def _viewport(sess: dict) -> tuple[float, float] | None:
+    cached = sess.get("viewport")
+    if cached and time.monotonic() - cached[0] < VIEWPORT_TTL:
+        return cached[1], cached[2]
+    try:
+        msg = await _cdp(sess, "Page.getLayoutMetrics")
+        result = msg.get("result") or {}
+        vp = result.get("cssLayoutViewport") or result.get("layoutViewport") or {}
+        vw = float(vp.get("clientWidth") or vp.get("width") or 0)
+        vh = float(vp.get("clientHeight") or vp.get("height") or 0)
+        if not vw or not vh:
+            return None
+        sess["viewport"] = (time.monotonic(), vw, vh)
+        return vw, vh
+    except Exception as exc:  # noqa: BLE001
+        log.debug("viewport lookup failed: %r", exc)
         return None
 
 
-async def capture_view() -> tuple[bytes, str] | None:
-    """Return (jpeg_bytes, page_url) of the agent's current page, or None."""
+async def _stop_screencast(sess: dict) -> None:
+    if not sess.get("screencast"):
+        return
+    sess["screencast"] = False
+    sess["frame"] = None
+    try:
+        await _cdp(sess, "Page.stopScreencast", timeout=3)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+async def capture_view(fresh: bool = False) -> tuple[bytes, str] | None:
+    """Return (jpeg_bytes, page_url) of the agent's current page, or None.
+
+    Uses Page.startScreencast so frames are pushed by the browser only
+    when the page actually changes; falls back to an on-demand
+    Page.captureScreenshot for the first frame / static pages.
+    """
+    global _sticky_target_id
     for _attempt in range(2):
-        target = await _current_target()
+        target = await _current_target(fresh=fresh and _attempt == 0)
         if target is None:
             return None
-        data = await _screenshot(target)
-        if data is not None:
-            return data, target.get("url", "")
-        # target may be stale — retry once with a fresh target list
-        await asyncio.sleep(0.3)
+        tid = target.get("id") or target["webSocketDebuggerUrl"]
+        try:
+            _, sess = await _get_session(target)
+            # stop screencast on any other sessions (stale targets)
+            for other_id, other in list(_sessions.items()):
+                if other_id != tid and other.get("screencast"):
+                    asyncio.create_task(_stop_screencast(other))
+            if not sess.get("screencast"):
+                await _cdp(sess, "Page.startScreencast", {
+                    "format": "jpeg", "quality": 60,
+                    "maxWidth": 1280, "maxHeight": 800,
+                    "everyNthFrame": 1,
+                }, timeout=CAPTURE_TIMEOUT)
+                sess["screencast"] = True
+                sess["frame"] = None
+            # wait briefly for a pushed frame, else capture on demand
+            frame = sess.get("frame")
+            if frame is None:
+                deadline = asyncio.get_running_loop().time() + 0.8
+                while frame is None:
+                    if asyncio.get_running_loop().time() > deadline:
+                        break
+                    await asyncio.sleep(0.05)
+                    frame = sess.get("frame")
+            if frame is not None:
+                _sticky_target_id = tid
+                return frame[1], target.get("url", "")
+            msg = await _cdp(sess, "Page.captureScreenshot", {
+                "format": "jpeg", "quality": 55,
+            }, timeout=CAPTURE_TIMEOUT)
+            data = (msg.get("result") or {}).get("data")
+            if not data:
+                return None
+            _sticky_target_id = tid
+            return base64.b64decode(data), target.get("url", "")
+        except Exception as exc:  # noqa: BLE001
+            log.debug("CDP screenshot failed: %r", exc)
+            await _drop_session(tid)
+            _sticky_target_id = None
+            await asyncio.sleep(0.2)
     return None
+
+
+async def stop_view() -> None:
+    """Stop screencast on all sessions (called when the panel closes)."""
+    for sess in list(_sessions.values()):
+        await _stop_screencast(sess)
 
 
 # ---------- input forwarding ----------
@@ -188,67 +393,37 @@ def _build_ops(events: list[dict], vw: float, vh: float) -> list[tuple[str, dict
     return ops
 
 
-async def send_input(events: list[dict]) -> bool:
+async def send_input(events: list[dict], target_id: str | None = None) -> bool:
     """Forward a batch of UI events to the agent's current page."""
+    global _sticky_target_id
     if not events:
         return False
-    target = await _current_target()
+    target = None
+    if target_id:
+        for t in await _page_targets():
+            if t.get("id") == target_id:
+                target = t
+                break
+    if target is None:
+        target = await _current_target()
     if target is None:
         return False
+    tid = target.get("id") or target["webSocketDebuggerUrl"]
     try:
-        async with websockets.connect(
-            target["webSocketDebuggerUrl"], max_size=20 * 1024 * 1024
-        ) as ws:
-            pending: dict[int, asyncio.Future] = {}
-            mid = 0
-
-            async def _reader() -> None:
-                while True:
-                    raw = await ws.recv()
-                    msg = json.loads(raw)
-                    rid = msg.get("id")
-                    if rid in pending and not pending[rid].done():
-                        pending[rid].set_result(msg)
-
-            reader = asyncio.create_task(_reader())
-            try:
-                needs_viewport = any(
-                    e.get("kind") in ("click", "move", "wheel") for e in events
-                )
-                vw = vh = 0.0
-                if needs_viewport:
-                    mid += 1
-                    await ws.send(json.dumps({
-                        "id": mid, "method": "Page.getLayoutMetrics",
-                    }))
-                    pending[mid] = asyncio.get_running_loop().create_future()
-                    msg = await asyncio.wait_for(
-                        pending[mid], timeout=INPUT_TIMEOUT
-                    )
-                    result = msg.get("result") or {}
-                    vp = (result.get("cssLayoutViewport")
-                          or result.get("layoutViewport") or {})
-                    vw = float(vp.get("clientWidth") or vp.get("width") or 0)
-                    vh = float(vp.get("clientHeight") or vp.get("height") or 0)
-                    if not vw or not vh:
-                        return False
-
-                ops = _build_ops(events, vw, vh)
-                if not ops:
-                    return True
-                for method, params in ops:
-                    mid += 1
-                    await ws.send(json.dumps({
-                        "id": mid, "method": method, "params": params,
-                    }))
-                    pending[mid] = asyncio.get_running_loop().create_future()
-                # wait for all commands to be processed before closing
-                await asyncio.wait_for(
-                    asyncio.gather(*pending.values()), timeout=INPUT_TIMEOUT
-                )
-                return True
-            finally:
-                reader.cancel()
+        _, sess = await _get_session(target)
+        vw = vh = 0.0
+        if any(e.get("kind") in ("click", "move", "wheel") for e in events):
+            vp = await _viewport(sess)
+            if vp is None:
+                return False
+            vw, vh = vp
+        ops = _build_ops(events, vw, vh)
+        if not ops:
+            return True
+        await _cdp_many(sess, ops)
+        _sticky_target_id = tid
+        return True
     except Exception as exc:  # noqa: BLE001
         log.debug("CDP input failed: %r", exc)
+        await _drop_session(tid)
         return False

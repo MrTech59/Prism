@@ -1554,6 +1554,8 @@ $('mcp-save').onclick = async () => {
 let agentViewOn = false;
 let agentViewTimer = null;
 let agentViewUrl = null;
+let agentTargetId = null;
+let agentLastFresh = 0;
 
 function setAgentView(on) {
   agentViewOn = on;
@@ -1561,12 +1563,18 @@ function setAgentView(on) {
   $('agent-view-btn').classList.toggle('active', on);
   clearTimeout(agentViewTimer);
   if (on) pollAgentView();
+  else fetch('/mcp/agent-view/stop', {
+    method: 'POST',
+    headers: { 'Authorization': `Bearer ${state.token}` },
+  }).catch(() => {});
 }
 
 async function pollAgentView() {
   if (!agentViewOn) return;
+  const fresh = Date.now() - agentLastFresh > 15000;
+  if (fresh) agentLastFresh = Date.now();
   try {
-    const res = await fetch('/mcp/agent-view', {
+    const res = await fetch('/mcp/agent-view' + (fresh ? '?fresh=1' : ''), {
       headers: { 'Authorization': `Bearer ${state.token}` },
     });
     if (res.ok) {
@@ -1576,9 +1584,10 @@ async function pollAgentView() {
       $('agent-view-img').src = agentViewUrl;
       const pageUrl = res.headers.get('X-Page-Url');
       if (pageUrl) $('agent-view-bar').querySelector('.av-url').textContent = pageUrl;
+      agentTargetId = res.headers.get('X-Target-Id') || agentTargetId;
     }
   } catch (_) { /* keep polling */ }
-  agentViewTimer = setTimeout(pollAgentView, 2000);
+  agentViewTimer = setTimeout(pollAgentView, 1000);
 }
 
 $('agent-view-btn').onclick = () => setAgentView(!agentViewOn);
@@ -1599,15 +1608,33 @@ function agentFrac(ev) {
   return { fx, fy };
 }
 
-async function sendAgentInput(events) {
-  if (!events.length) return;
-  try {
-    await fetch('/mcp/agent-view/input', {
-      method: 'POST',
-      headers: { 'Authorization': `Bearer ${state.token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ events }),
-    });
-  } catch (_) { /* agent may be idle */ }
+// Batched input queue: consecutive text merges, everything else flushes
+// in order. Text flushes after 80ms idle; clicks/keys/wheel flush now.
+let agentQueue = [];
+let agentFlushTimer = null;
+
+function flushAgentInput() {
+  clearTimeout(agentFlushTimer);
+  agentFlushTimer = null;
+  if (!agentQueue.length) return;
+  const merged = [];
+  for (const e of agentQueue) {
+    const last = merged[merged.length - 1];
+    if (e.kind === 'text' && last && last.kind === 'text') last.text += e.text;
+    else merged.push(e);
+  }
+  agentQueue = [];
+  fetch('/mcp/agent-view/input', {
+    method: 'POST',
+    headers: { 'Authorization': `Bearer ${state.token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ events: merged, target_id: agentTargetId }),
+  }).catch(() => {});
+}
+
+function queueAgentInput(ev, immediate = false) {
+  agentQueue.push(ev);
+  if (immediate || agentQueue.length > 20) flushAgentInput();
+  else if (!agentFlushTimer) agentFlushTimer = setTimeout(flushAgentInput, 80);
 }
 
 (function initAgentInput() {
@@ -1617,11 +1644,11 @@ async function sendAgentInput(events) {
   img.addEventListener('click', (e) => {
     img.focus();
     const p = agentFrac(e);
-    if (p) sendAgentInput([{ kind: 'click', ...p }]);
+    if (p) queueAgentInput({ kind: 'click', ...p }, true);
   });
   img.addEventListener('dblclick', (e) => {
     const p = agentFrac(e);
-    if (p) sendAgentInput([{ kind: 'click', count: 2, ...p }]);
+    if (p) queueAgentInput({ kind: 'click', count: 2, ...p }, true);
   });
 
   let lastMove = 0, lastPos = null;
@@ -1632,7 +1659,7 @@ async function sendAgentInput(events) {
     const p = agentFrac(e);
     if (p && (!lastPos || Math.abs(p.fx - lastPos.fx) > 0.002 || Math.abs(p.fy - lastPos.fy) > 0.002)) {
       lastPos = p;
-      sendAgentInput([{ kind: 'move', ...p }]);
+      queueAgentInput({ kind: 'move', ...p });
     }
   });
 
@@ -1647,7 +1674,7 @@ async function sendAgentInput(events) {
     wheelTimer = setTimeout(() => {
       const w = wheelAcc;
       wheelAcc = null;
-      sendAgentInput([{ kind: 'wheel', fx: w.fx, fy: w.fy, deltaX: w.deltaX, deltaY: w.deltaY }]);
+      queueAgentInput({ kind: 'wheel', fx: w.fx, fy: w.fy, deltaX: w.deltaX, deltaY: w.deltaY }, true);
     }, 120);
   }, { passive: false });
 
@@ -1655,10 +1682,10 @@ async function sendAgentInput(events) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (AGENT_KEYS.has(e.key)) {
       e.preventDefault();
-      sendAgentInput([{ kind: 'key', key: e.key }]);
+      queueAgentInput({ kind: 'key', key: e.key }, true);
     } else if (e.key.length === 1) {
       e.preventDefault();
-      sendAgentInput([{ kind: 'text', text: e.key }]);
+      queueAgentInput({ kind: 'text', text: e.key });
     }
   });
 })();
