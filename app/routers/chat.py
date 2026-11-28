@@ -253,6 +253,7 @@ async def _stream_reply(request: ChatRequest, conversation_id: int):
     full_response = ""
     used_model = model
     completed = False
+    used_tools = False
     for idx, candidate in enumerate(candidates):
         if completed:
             break
@@ -286,6 +287,7 @@ async def _stream_reply(request: ChatRequest, conversation_id: int):
                     completed = True
                     break
                 tool_rounds += 1
+                used_tools = True
                 convo.append({
                     "role": "assistant",
                     "content": round_text,
@@ -316,11 +318,34 @@ async def _stream_reply(request: ChatRequest, conversation_id: int):
         except Exception as exc:  # noqa: BLE001 - surface upstream errors to the client
             if emitted or idx == len(candidates) - 1:
                 yield f"data: {json.dumps({'error': repr(exc)})}\n\n"
+                if used_tools:
+                    await _notify_telegram(conversation_id, full_response, failed=True)
                 return
             # Nothing emitted yet — silently retry on the fallback model
 
     _save_message(conversation_id, "assistant", full_response, model=used_model)
+    if used_tools:
+        await _notify_telegram(conversation_id, full_response, failed=False)
     yield f"data: {json.dumps({'done': True, 'conversation_id': conversation_id})}\n\n"
+
+
+async def _notify_telegram(conversation_id: int, full_response: str, failed: bool) -> None:
+    """Ping Telegram when an agent (tool-using) task finishes or fails."""
+    try:
+        from ..services import telegram
+        with get_db() as conn:
+            row = conn.execute(
+                "SELECT title FROM conversations WHERE id = ?", (conversation_id,)
+            ).fetchone()
+        title = (row["title"] if row else "chat") or "chat"
+        snippet = full_response.strip().replace("\n", " ")[:300]
+        if failed:
+            text = f"⚠️ Agent task failed\n\n{title}"
+        else:
+            text = f"✅ Task complete\n\n{title}\n\n{snippet}"
+        await telegram.send_message(text)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("telegram notify failed: %r", exc)
 
 
 def _resolve_conversation(conversation_id: int | None) -> int:

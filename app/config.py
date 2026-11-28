@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     nim_asr_language: str = "en-US"
     tts_enabled: bool = True
     tts_voice_path: str = "./data/voices/en_US-lessac-medium.onnx"
+    telegram_enabled: bool = False
+    telegram_bot_token: str = ""
+    telegram_chat_id: str = ""
 
 
 @lru_cache
