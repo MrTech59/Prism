@@ -101,7 +101,9 @@
   #agent-view-bar .av-url { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--accent); }
   #agent-view-bar button { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 14px; }
   #agent-view-bar button:hover { color: var(--text); }
-  #agent-view-img { flex: 1; min-height: 0; width: 100%; object-fit: contain; background: #000; display: block; }
+  #agent-view-img { flex: 1; min-height: 0; width: 100%; object-fit: contain; background: #000; display: block; cursor: crosshair; user-select: none; -webkit-user-drag: none; }
+  #agent-view-img:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
+  #agent-view-hint { font-size: 10px; color: var(--muted); }
   @media (max-width: 860px) {
     #agent-view { position: fixed; top: 0; right: 0; bottom: 0; width: min(92vw, 560px); flex-basis: auto; z-index: 30; box-shadow: -8px 0 30px rgba(0,0,0,.5); }
   }
@@ -230,8 +232,8 @@
 </div>
 
 <div id="agent-view">
-  <div id="agent-view-bar"><span class="av-title">Agent view</span><span class="av-url"></span><button id="agent-view-close">×</button></div>
-  <img id="agent-view-img" alt="agent view">
+  <div id="agent-view-bar"><span class="av-title">Agent view</span><span class="av-url"></span><span class="av-hint" id="agent-view-hint">click to focus, then type</span><button id="agent-view-close">×</button></div>
+  <img id="agent-view-img" alt="agent view" tabindex="0">
 </div>
 
 <div id="settings-overlay" class="hidden">
@@ -1581,6 +1583,85 @@ async function pollAgentView() {
 
 $('agent-view-btn').onclick = () => setAgentView(!agentViewOn);
 $('agent-view-close').onclick = () => setAgentView(false);
+
+// ---------- Agent view input forwarding ----------
+const AGENT_KEYS = new Set(['Enter','Backspace','Tab','Escape','Delete','ArrowLeft','ArrowUp','ArrowRight','ArrowDown','Home','End','PageUp','PageDown']);
+
+function agentFrac(ev) {
+  const img = $('agent-view-img');
+  const r = img.getBoundingClientRect();
+  if (!img.naturalWidth || !r.width || !r.height) return null;
+  const s = Math.min(r.width / img.naturalWidth, r.height / img.naturalHeight);
+  const w = img.naturalWidth * s, h = img.naturalHeight * s;
+  const ox = r.left + (r.width - w) / 2, oy = r.top + (r.height - h) / 2;
+  const fx = (ev.clientX - ox) / w, fy = (ev.clientY - oy) / h;
+  if (fx < 0 || fx > 1 || fy < 0 || fy > 1) return null;
+  return { fx, fy };
+}
+
+async function sendAgentInput(events) {
+  if (!events.length) return;
+  try {
+    await fetch('/mcp/agent-view/input', {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${state.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ events }),
+    });
+  } catch (_) { /* agent may be idle */ }
+}
+
+(function initAgentInput() {
+  const img = $('agent-view-img');
+  let wheelTimer = null, wheelAcc = null;
+
+  img.addEventListener('click', (e) => {
+    img.focus();
+    const p = agentFrac(e);
+    if (p) sendAgentInput([{ kind: 'click', ...p }]);
+  });
+  img.addEventListener('dblclick', (e) => {
+    const p = agentFrac(e);
+    if (p) sendAgentInput([{ kind: 'click', count: 2, ...p }]);
+  });
+
+  let lastMove = 0, lastPos = null;
+  img.addEventListener('pointermove', (e) => {
+    const now = Date.now();
+    if (now - lastMove < 90) return;
+    lastMove = now;
+    const p = agentFrac(e);
+    if (p && (!lastPos || Math.abs(p.fx - lastPos.fx) > 0.002 || Math.abs(p.fy - lastPos.fy) > 0.002)) {
+      lastPos = p;
+      sendAgentInput([{ kind: 'move', ...p }]);
+    }
+  });
+
+  img.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const p = agentFrac(e);
+    if (!p) return;
+    wheelAcc = wheelAcc || { ...p, deltaX: 0, deltaY: 0 };
+    wheelAcc.deltaX += e.deltaX;
+    wheelAcc.deltaY += e.deltaY;
+    clearTimeout(wheelTimer);
+    wheelTimer = setTimeout(() => {
+      const w = wheelAcc;
+      wheelAcc = null;
+      sendAgentInput([{ kind: 'wheel', fx: w.fx, fy: w.fy, deltaX: w.deltaX, deltaY: w.deltaY }]);
+    }, 120);
+  }, { passive: false });
+
+  img.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (AGENT_KEYS.has(e.key)) {
+      e.preventDefault();
+      sendAgentInput([{ kind: 'key', key: e.key }]);
+    } else if (e.key.length === 1) {
+      e.preventDefault();
+      sendAgentInput([{ kind: 'text', text: e.key }]);
+    }
+  });
+})();
 
 // ---------- Boot ----------
 async function boot() {

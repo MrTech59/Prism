@@ -79,6 +79,20 @@ async def agent_view():
     return Response(content=jpeg, media_type="image/jpeg", headers={"X-Page-Url": url})
 
 
+class AgentInputIn(BaseModel):
+    events: list[dict]  # {kind: click|move|wheel|text|key, fx, fy, ...}
+
+
+@router.post("/agent-view/input")
+async def agent_view_input(body: AgentInputIn):
+    """Forward click/scroll/typing events to the agent's browser page."""
+    from ..services import agent_view as av
+    ok = await av.send_input(body.events[:50])
+    if not ok:
+        raise HTTPException(status_code=503, detail="No browser view available")
+    return {"ok": True}
+
+
 # ---------- OAuth (for protected-resource MCP servers like picoclaw) ----------
 
 
