@@ -1,3 +1,6 @@
+import asyncio
+import time
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
@@ -55,6 +58,38 @@ def update_settings(body: SettingsIn):
     if body.code_exec_image is not None:
         set_app_setting("code_exec_image", body.code_exec_image.strip())
     return {"ok": True}
+
+
+_images_cache: tuple[float, list[str]] | None = None
+_IMAGES_TTL = 60
+
+
+@router.get("/docker-images")
+async def docker_images():
+    """List docker images available on the remote code-exec host."""
+    global _images_cache
+    now = time.time()
+    if _images_cache and now - _images_cache[0] < _IMAGES_TTL:
+        return {"images": _images_cache[1]}
+    host = get_app_setting("code_exec_host") or "root@192.168.3.137"
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
+            "-o", "StrictHostKeyChecking=accept-new",
+            host, "docker images --format '{{.Repository}}:{{.Tag}}'",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        out, err = await asyncio.wait_for(proc.communicate(), 20)
+        if proc.returncode != 0:
+            raise RuntimeError(err.decode("utf-8", "replace").strip() or f"ssh exit {proc.returncode}")
+        images = sorted(
+            line.strip() for line in out.decode("utf-8", "replace").splitlines() if line.strip()
+        )
+        _images_cache = (now, images)
+        return {"images": images}
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"Failed to list docker images: {exc}") from exc
 
 
 @router.get("/models/available")
