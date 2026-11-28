@@ -70,6 +70,7 @@ fun ChatScreen(conversationId: Int, onBack: () -> Unit, onOpenLibrary: () -> Uni
     var recording by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Message?>(null) }
     var editText by remember { mutableStateOf("") }
+    var showCamera by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -127,6 +128,10 @@ fun ChatScreen(conversationId: Int, onBack: () -> Unit, onOpenLibrary: () -> Uni
             recording = true
         }
     }
+
+    val cameraPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted -> if (granted) showCamera = true }
 
     fun pickFiles(uris: List<Uri>, isImage: Boolean) {
         scope.launch {
@@ -191,6 +196,9 @@ fun ChatScreen(conversationId: Int, onBack: () -> Unit, onOpenLibrary: () -> Uni
                         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.Bottom,
                     ) {
+                        IconButton(onClick = { cameraPermission.launch(Manifest.permission.CAMERA) }) {
+                            Icon(Icons.Default.PhotoCamera, "Look mode")
+                        }
                         IconButton(onClick = { imagePicker.launch("image/*") }) {
                             Icon(Icons.Default.Image, "Image")
                         }
@@ -306,6 +314,20 @@ fun ChatScreen(conversationId: Int, onBack: () -> Unit, onOpenLibrary: () -> Uni
             onVoice = { selectedVoice = it },
             onAutoSpeak = { autoSpeak = it },
             onDismiss = { showSettings = false },
+        )
+    }
+
+    if (showCamera) {
+        LookModeDialog(
+            onAttach = { frames ->
+                pending = (pending + frames).distinctBy { it.id }
+                showCamera = false
+            },
+            onAsk = { q, frame ->
+                vm.send(q, listOf(frame.id), selectedModel)
+                showCamera = false
+            },
+            onDismiss = { showCamera = false },
         )
     }
 
