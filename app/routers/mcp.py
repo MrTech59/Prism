@@ -1,7 +1,7 @@
 import re
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field
 
 from ..auth import require_auth
@@ -55,6 +55,28 @@ def remove_server(name: str):
 async def list_tools():
     """Live tool listing across all configured servers (connects briefly)."""
     return {"servers": await mcp_manager.list_tools_live()}
+
+
+class ToolCallIn(BaseModel):
+    name: str  # e.g. "picoclaw__browser_screenshot"
+    arguments: dict = {}
+
+
+@router.post("/call")
+async def call_tool(body: ToolCallIn):
+    """Directly invoke an MCP tool (used by the agent-view window)."""
+    return await mcp_manager.call_tool(body.name, body.arguments)
+
+
+@router.get("/agent-view")
+async def agent_view():
+    """Live viewport JPEG of the remote browser agent's current page."""
+    from ..services import agent_view as av
+    result = await av.capture_view()
+    if result is None:
+        raise HTTPException(status_code=503, detail="No browser view available")
+    jpeg, _url = result
+    return Response(content=jpeg, media_type="image/jpeg")
 
 
 # ---------- OAuth (for protected-resource MCP servers like picoclaw) ----------

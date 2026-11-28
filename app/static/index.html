@@ -93,6 +93,13 @@
 
   #mic-btn.recording { background: #c0392b; border-color: #c0392b; color: #fff; animation: pulse 1.2s infinite; }
   #voice-btn.active { background: var(--accent); border-color: var(--accent); color: #000; animation: pulse 1.6s infinite; }
+  #agent-view-btn.active { background: var(--accent); border-color: var(--accent); color: #000; }
+  #agent-view { position: fixed; right: 16px; bottom: 90px; width: 300px; max-height: 380px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; z-index: 20; box-shadow: 0 8px 30px rgba(0,0,0,.5); display: flex; flex-direction: column; }
+  #agent-view.hidden { display: none; }
+  #agent-view-bar { display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--border); }
+  #agent-view-bar button { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 14px; }
+  #agent-view-bar button:hover { color: var(--text); }
+  #agent-view-img { width: 100%; display: block; background: #000; }
   @keyframes pulse { 50% { opacity: 0.6; } }
   .speak-btn { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 14px; padding: 2px 6px; border-radius: 6px; margin-top: 6px; }
   .speak-btn:hover { color: var(--text); background: #333; }
@@ -217,6 +224,11 @@
   </div>
 </div>
 
+<div id="agent-view" class="hidden">
+  <div id="agent-view-bar"><span>Agent view — live browser</span><button id="agent-view-close">×</button></div>
+  <img id="agent-view-img" alt="agent view">
+</div>
+
 <div id="settings-overlay" class="hidden">
   <div id="settings-box">
     <h3>Settings</h3>
@@ -338,6 +350,7 @@
         <button class="model-chip" id="model-chip" title="Switch model">…</button>
         <button class="icon" id="mic-btn" title="Voice input"><svg class="ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg></button>
         <button class="icon" id="voice-btn" title="Voice conversation — talk hands-free"><svg class="ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg></button>
+        <button class="icon" id="agent-view-btn" title="Watch the browser agent"><svg class="ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button>
         <button id="stop-btn" class="hidden" title="Stop generating"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button>
         <button id="send-btn">Send</button>
       </div>
@@ -1529,6 +1542,38 @@ $('mcp-save').onclick = async () => {
     $('mcp-status').textContent = `Failed: ${e.message}`;
   }
 };
+
+// ---------- Agent view (live browser preview) ----------
+let agentViewOn = false;
+let agentViewTimer = null;
+let agentViewUrl = null;
+
+function setAgentView(on) {
+  agentViewOn = on;
+  $('agent-view').classList.toggle('hidden', !on);
+  $('agent-view-btn').classList.toggle('active', on);
+  clearTimeout(agentViewTimer);
+  if (on) pollAgentView();
+}
+
+async function pollAgentView() {
+  if (!agentViewOn) return;
+  try {
+    const res = await fetch('/mcp/agent-view', {
+      headers: { 'Authorization': `Bearer ${state.token}` },
+    });
+    if (res.ok) {
+      const blob = await res.blob();
+      if (agentViewUrl) URL.revokeObjectURL(agentViewUrl);
+      agentViewUrl = URL.createObjectURL(blob);
+      $('agent-view-img').src = agentViewUrl;
+    }
+  } catch (_) { /* keep polling */ }
+  agentViewTimer = setTimeout(pollAgentView, 2000);
+}
+
+$('agent-view-btn').onclick = () => setAgentView(!agentViewOn);
+$('agent-view-close').onclick = () => setAgentView(false);
 
 // ---------- Boot ----------
 async function boot() {
