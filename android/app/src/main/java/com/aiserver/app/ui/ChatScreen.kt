@@ -4,6 +4,7 @@ import android.Manifest
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -25,6 +26,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -266,6 +268,7 @@ fun ChatScreen(conversationId: Int, onBack: () -> Unit, onOpenLibrary: () -> Uni
                 MessageBubble(
                     m,
                     selectedVoice,
+                    modifier = Modifier.animateItem(),
                     onEdit = if (!streaming && m.role == "user") {
                         { editing = m; editText = m.content }
                     } else null,
@@ -336,12 +339,13 @@ fun ChatScreen(conversationId: Int, onBack: () -> Unit, onOpenLibrary: () -> Uni
 fun MessageBubble(
     m: Message,
     voice: String?,
+    modifier: Modifier = Modifier,
     onEdit: (() -> Unit)? = null,
     onRegenerate: (() -> Unit)? = null,
 ) {
     val isUser = m.role == "user"
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+        modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(
@@ -407,12 +411,19 @@ fun MessageBubble(
 
 @Composable
 fun StreamingBubble(reasoning: String, content: String) {
+    val pulse = rememberInfiniteTransition(label = "avatarPulse")
+    val avatarAlpha by pulse.animateFloat(
+        initialValue = 0.55f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
+        label = "avatarAlpha",
+    )
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(
-            Modifier.size(28.dp).clip(CircleShape).background(Color(0xFF10A37F)),
+            Modifier.size(28.dp).clip(CircleShape).background(Color(0xFF10A37F)).alpha(avatarAlpha),
             contentAlignment = Alignment.Center,
         ) {
             Icon(Icons.Default.AutoAwesome, null, tint = Color.White, modifier = Modifier.size(16.dp))
@@ -428,8 +439,20 @@ fun StreamingBubble(reasoning: String, content: String) {
             }
             if (content.isEmpty() && reasoning.isEmpty()) {
                 Text("Thinking…", color = Muted)
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    color = Color(0xFF10A37F),
+                    trackColor = Color(0xFF2A2A2A),
+                )
             } else {
                 MarkdownText(content.ifEmpty { "…" })
+                if (content.isEmpty()) {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        color = Color(0xFF10A37F),
+                        trackColor = Color(0xFF2A2A2A),
+                    )
+                }
             }
         }
     }

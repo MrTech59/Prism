@@ -83,7 +83,7 @@ fun ConversationsScreen(onOpen: (Int) -> Unit, onNewChat: (Int) -> Unit, onLibra
                                 }
                             }) { Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error) }
                         },
-                        modifier = Modifier.clickable { onOpen(c.id) },
+                        modifier = Modifier.animateItem().clickable { onOpen(c.id) },
                     )
                     HorizontalDivider()
                 }
