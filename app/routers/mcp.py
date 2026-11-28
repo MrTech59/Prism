@@ -1,10 +1,12 @@
 import re
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 from ..auth import require_auth
 from ..services import mcp_manager
+from ..settings_store import get_app_setting
 
 router = APIRouter(prefix="/mcp", tags=["mcp"], dependencies=[Depends(require_auth)])
 
@@ -53,3 +55,65 @@ def remove_server(name: str):
 async def list_tools():
     """Live tool listing across all configured servers (connects briefly)."""
     return {"servers": await mcp_manager.list_tools_live()}
+
+
+# ---------- OAuth (for protected-resource MCP servers like picoclaw) ----------
+
+
+class OAuthStartIn(BaseModel):
+    origin: str  # e.g. https://192.168.3.178 — where /mcp/oauth/callback lives
+
+
+@router.post("/servers/{name}/oauth/start")
+async def oauth_start(name: str, body: OAuthStartIn):
+    server = next((s for s in mcp_manager.load_servers() if s.get("name") == name), None)
+    if server is None:
+        raise HTTPException(status_code=404, detail="Server not found")
+    if server.get("transport") != "http" or not server.get("url"):
+        raise HTTPException(status_code=400, detail="OAuth only applies to http transport")
+    try:
+        url = await mcp_manager.oauth_begin(server, body.origin)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return {"authorize_url": url}
+
+
+@router.get("/servers/{name}/oauth/status")
+def oauth_status(name: str):
+    return mcp_manager.oauth_status(name)
+
+
+@router.delete("/servers/{name}/oauth")
+def oauth_disconnect(name: str):
+    mcp_manager.clear_oauth(name)
+    return {"ok": True}
+
+
+_OAUTH_DONE_HTML = """<!doctype html><html><body style="font-family:sans-serif;background:#111;color:#eee;display:flex;align-items:center;justify-content:center;height:100vh">
+<div style="text-align:center"><h2>{title}</h2><p>{detail}</p><p style="color:#888">You can close this tab and return to Prism.</p></div></body></html>"""
+
+
+# NOTE: this router has NO auth dependency — it's the redirect target
+# from the identity provider, which won't have our bearer token.
+public_router = APIRouter(prefix="/mcp", tags=["mcp"])
+
+
+@public_router.get("/oauth/callback", response_class=HTMLResponse)
+async def oauth_callback(code: str | None = None, state: str | None = None, error: str | None = None):
+    if error:
+        return HTMLResponse(_OAUTH_DONE_HTML.format(title="Authorization failed", detail=error), status_code=400)
+    if not code or not state:
+        return HTMLResponse(_OAUTH_DONE_HTML.format(title="Missing parameters", detail="code/state"), status_code=400)
+    import json as _json
+    for server in mcp_manager.load_servers():
+        pending_raw = get_app_setting(f"mcp_oauth_{server['name']}__pending")
+        if not pending_raw:
+            continue
+        try:
+            if _json.loads(pending_raw).get("state") != state:
+                continue
+            await mcp_manager.oauth_complete(server["name"], code, state)
+            return HTMLResponse(_OAUTH_DONE_HTML.format(title="Connected", detail=f"{server['name']} authorized successfully."))
+        except Exception as exc:  # noqa: BLE001
+            return HTMLResponse(_OAUTH_DONE_HTML.format(title="Token exchange failed", detail=str(exc)), status_code=502)
+    return HTMLResponse(_OAUTH_DONE_HTML.format(title="Unknown state", detail="No pending flow matched."), status_code=400)

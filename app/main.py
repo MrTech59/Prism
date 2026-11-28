@@ -32,6 +32,7 @@ app.include_router(uploads.router)
 app.include_router(voice.router)
 app.include_router(settings.router)
 app.include_router(mcp.router)
+app.include_router(mcp.public_router)
 
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 
