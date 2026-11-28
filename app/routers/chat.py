@@ -32,6 +32,7 @@ class ChatRequest(BaseModel):
     stream: bool = True
     reasoning_effort: str | None = None  # e.g. "low" | "medium" | "high" for reasoning models
     attachments: list[int] = []
+    edit_message_id: int | None = None  # edit a user message in place, truncating later messages
 
 
 class AttachmentMeta(BaseModel):
@@ -245,13 +246,37 @@ def _resolve_conversation(conversation_id: int | None) -> int:
 
 @router.post("/completions")
 async def chat(request: ChatRequest):
-    if not request.message.strip() and not request.attachments:
+    if not request.message.strip() and not request.attachments and request.edit_message_id is None:
         raise HTTPException(status_code=400, detail="Message or attachment required")
     _validate_attachments(request.attachments)
-    conversation_id = _resolve_conversation(request.conversation_id)
 
-    msg_id = _save_message(conversation_id, "user", request.message)
-    _link_attachments(msg_id, request.attachments)
+    if request.edit_message_id is not None:
+        with get_db() as conn:
+            row = conn.execute(
+                "SELECT conversation_id, role FROM messages WHERE id = ?",
+                (request.edit_message_id,),
+            ).fetchone()
+            if not row or row["role"] != "user":
+                raise HTTPException(status_code=400, detail="Can only edit user messages")
+            conversation_id = row["conversation_id"]
+            conn.execute(
+                "UPDATE messages SET content = ? WHERE id = ?",
+                (request.message, request.edit_message_id),
+            )
+            conn.execute(
+                "DELETE FROM messages WHERE conversation_id = ? AND id > ?",
+                (conversation_id, request.edit_message_id),
+            )
+            if request.attachments:
+                conn.execute(
+                    "DELETE FROM message_attachments WHERE message_id = ?",
+                    (request.edit_message_id,),
+                )
+        _link_attachments(request.edit_message_id, request.attachments)
+    else:
+        conversation_id = _resolve_conversation(request.conversation_id)
+        msg_id = _save_message(conversation_id, "user", request.message)
+        _link_attachments(msg_id, request.attachments)
 
     if request.stream:
         return StreamingResponse(
@@ -260,6 +285,54 @@ async def chat(request: ChatRequest):
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
     raise HTTPException(status_code=400, detail="Non-streaming not implemented yet")
+
+
+class RegenRequest(BaseModel):
+    model: str | None = None
+    temperature: float = 0.7
+    reasoning_effort: str | None = None
+
+
+@router.post("/{conversation_id}/regenerate")
+async def regenerate(conversation_id: int, request: RegenRequest):
+    with get_db() as conn:
+        exists = conn.execute(
+            "SELECT 1 FROM conversations WHERE id = ?", (conversation_id,)
+        ).fetchone()
+        if not exists:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        row = conn.execute(
+            "SELECT id, content FROM messages WHERE conversation_id = ? AND role = 'user' "
+            "ORDER BY id DESC LIMIT 1",
+            (conversation_id,),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=400, detail="No user message to respond to")
+        conn.execute(
+            "DELETE FROM messages WHERE conversation_id = ? AND id > ?",
+            (conversation_id, row["id"]),
+        )
+        att_ids = [
+            r["attachment_id"]
+            for r in conn.execute(
+                "SELECT attachment_id FROM message_attachments WHERE message_id = ?",
+                (row["id"],),
+            ).fetchall()
+        ]
+
+    chat_req = ChatRequest(
+        conversation_id=conversation_id,
+        message=row["content"],
+        model=request.model,
+        temperature=request.temperature,
+        reasoning_effort=request.reasoning_effort,
+        attachments=att_ids,
+    )
+    return StreamingResponse(
+        _stream_reply(chat_req, conversation_id),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.get("/{conversation_id}/messages", response_model=list[MessageOut])

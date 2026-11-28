@@ -12,6 +12,7 @@ import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import com.aiserver.app.data.RegenRequest
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
@@ -24,6 +25,12 @@ object Api {
 
     @Volatile var baseUrl: String = "https://192.168.3.178"
     @Volatile var token: String = ""
+
+    @Volatile private var activeCall: okhttp3.Call? = null
+
+    fun cancelStream() {
+        activeCall?.cancel()
+    }
 
     private fun url(path: String) = baseUrl.trimEnd('/') + path
 
@@ -82,35 +89,48 @@ object Api {
 
     /** SSE chat stream. [onEvent] receives parsed JSON objects per event. */
     suspend fun chatStream(request: ChatRequest, onEvent: (JsonObject) -> Unit) =
+        streamSse(authed("/chat/completions").post(json.encodeToString(request).toRequestBody(JSON)).build(), onEvent)
+
+    suspend fun regenerate(conversationId: Int, model: String?, onEvent: (JsonObject) -> Unit) {
+        val payload = json.encodeToString(RegenRequest(model = model, reasoning_effort = "low"))
+            .toRequestBody(JSON)
+        streamSse(authed("/chat/$conversationId/regenerate").post(payload).build(), onEvent)
+    }
+
+    private suspend fun streamSse(req: Request, onEvent: (JsonObject) -> Unit) =
         withContext(Dispatchers.IO) {
-            val body = json.encodeToString(request).toRequestBody(JSON)
-            val req = authed("/chat/completions").post(body).build()
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    throw IOException("HTTP ${resp.code}: ${resp.body?.string()}")
-                }
-                val source = resp.body?.source() ?: throw IOException("Empty stream")
-                var eventData = StringBuilder()
-                while (true) {
-                    val line = source.readUtf8Line() ?: break
-                    if (line.isEmpty()) {
-                        if (eventData.isNotEmpty()) {
-                            val payload = eventData.toString().trim()
-                            if (payload.startsWith("data:")) {
-                                val data = payload.removePrefix("data:").trim()
-                                if (data != "[DONE]") {
-                                    try {
-                                        onEvent(json.parseToJsonElement(data).jsonObject)
-                                    } catch (_: Exception) { /* skip malformed */ }
+            val call = client.newCall(req)
+            activeCall = call
+            try {
+                call.execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        throw IOException("HTTP ${resp.code}: ${resp.body?.string()}")
+                    }
+                    val source = resp.body?.source() ?: throw IOException("Empty stream")
+                    var eventData = StringBuilder()
+                    while (true) {
+                        val line = source.readUtf8Line() ?: break
+                        if (line.isEmpty()) {
+                            if (eventData.isNotEmpty()) {
+                                val payload = eventData.toString().trim()
+                                if (payload.startsWith("data:")) {
+                                    val data = payload.removePrefix("data:").trim()
+                                    if (data != "[DONE]") {
+                                        try {
+                                            onEvent(json.parseToJsonElement(data).jsonObject)
+                                        } catch (_: Exception) { /* skip malformed */ }
+                                    }
                                 }
+                                eventData = StringBuilder()
                             }
-                            eventData = StringBuilder()
+                        } else if (line.startsWith("data:")) {
+                            if (eventData.isNotEmpty()) eventData.append('\n')
+                            eventData.append(line)
                         }
-                    } else if (line.startsWith("data:")) {
-                        if (eventData.isNotEmpty()) eventData.append('\n')
-                        eventData.append(line)
                     }
                 }
+            } finally {
+                if (activeCall === call) activeCall = null
             }
         }
 

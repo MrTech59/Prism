@@ -38,6 +38,7 @@ data class ChatRequest(
     val stream: Boolean = true,
     val reasoning_effort: String? = null,
     val attachments: List<Int> = emptyList(),
+    val edit_message_id: Int? = null,
 )
 
 @Serializable
@@ -67,6 +68,9 @@ data class VoicesResponse(
 
 @Serializable
 data class SpeakRequest(val text: String, val voice: String? = null)
+
+@Serializable
+data class RegenRequest(val model: String? = null, val reasoning_effort: String? = null)
 
 /** Bridges the full-screen attachment library back to the chat composer. */
 object AttachmentBus {

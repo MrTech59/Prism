@@ -47,33 +47,79 @@ class ChatViewModel(private val conversationId: Int) : ViewModel() {
     fun send(text: String, attachmentIds: List<Int>, model: String?) {
         if (_streaming.value) return
         viewModelScope.launch {
+            runStream(
+                ChatRequest(
+                    conversation_id = conversationId,
+                    message = text,
+                    model = model,
+                    attachments = attachmentIds,
+                    reasoning_effort = "low",
+                )
+            )
+        }
+    }
+
+    fun editMessage(messageId: Int, text: String, model: String?) {
+        if (_streaming.value) return
+        viewModelScope.launch {
+            runStream(
+                ChatRequest(
+                    conversation_id = conversationId,
+                    message = text,
+                    model = model,
+                    reasoning_effort = "low",
+                    edit_message_id = messageId,
+                )
+            )
+        }
+    }
+
+    fun regenerate(model: String?) {
+        if (_streaming.value) return
+        viewModelScope.launch {
             _streaming.value = true
             _liveReasoning.value = ""
             _liveContent.value = ""
             _error.value = null
             try {
-                Api.chatStream(
-                    ChatRequest(
-                        conversation_id = conversationId,
-                        message = text,
-                        model = model,
-                        attachments = attachmentIds,
-                        reasoning_effort = "low",
-                    )
-                ) { ev ->
-                    ev["delta"]?.jsonPrimitive?.content?.let { _liveContent.value += it }
-                    ev["reasoning"]?.jsonPrimitive?.content?.let { _liveReasoning.value += it }
-                    ev["error"]?.jsonPrimitive?.content?.let { _error.value = it }
-                }
+                Api.regenerate(conversationId, model) { ev -> handleEvent(ev) }
             } catch (e: Exception) {
                 _error.value = e.message
             } finally {
-                _streaming.value = false
-                _liveReasoning.value = ""
-                _liveContent.value = ""
-                reload()
+                finishStream()
             }
         }
+    }
+
+    fun stop() {
+        Api.cancelStream()
+    }
+
+    private fun handleEvent(ev: kotlinx.serialization.json.JsonObject) {
+        ev["delta"]?.jsonPrimitive?.content?.let { _liveContent.value += it }
+        ev["reasoning"]?.jsonPrimitive?.content?.let { _liveReasoning.value += it }
+        ev["error"]?.jsonPrimitive?.content?.let { _error.value = it }
+    }
+
+    private suspend fun runStream(request: ChatRequest) {
+        _streaming.value = true
+        _liveReasoning.value = ""
+        _liveContent.value = ""
+        _error.value = null
+        try {
+            Api.chatStream(request) { ev -> handleEvent(ev) }
+        } catch (e: Exception) {
+            _error.value = e.message
+        } finally {
+            finishStream()
+        }
+    }
+
+    private fun finishStream() {
+        _streaming.value = false
+        _liveReasoning.value = ""
+        _liveContent.value = ""
+        reload()
     }
 
     companion object {

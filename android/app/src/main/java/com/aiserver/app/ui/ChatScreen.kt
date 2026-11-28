@@ -9,7 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -65,6 +65,8 @@ fun ChatScreen(conversationId: Int, onBack: () -> Unit, onOpenLibrary: () -> Uni
     var showSettings by remember { mutableStateOf(false) }
     var micState by remember { mutableStateOf<AudioRecorder?>(null) }
     var recording by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<Message?>(null) }
+    var editText by remember { mutableStateOf("") }
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -227,6 +229,11 @@ fun ChatScreen(conversationId: Int, onBack: () -> Unit, onOpenLibrary: () -> Uni
                                 tint = if (recording) Color(0xFFC0392B) else MaterialTheme.colorScheme.onSurface,
                             )
                         }
+                        if (streaming) {
+                            IconButton(onClick = { vm.stop() }) {
+                                Icon(Icons.Default.Close, "Stop", tint = Color(0xFFC0392B))
+                            }
+                        }
                         IconButton(
                             enabled = !streaming && (text.isNotBlank() || pending.isNotEmpty()),
                             onClick = {
@@ -247,8 +254,18 @@ fun ChatScreen(conversationId: Int, onBack: () -> Unit, onOpenLibrary: () -> Uni
             modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(vertical = 8.dp),
         ) {
-            items(messages, key = { it.id }) { m ->
-                MessageBubble(m, selectedVoice)
+            itemsIndexed(messages, key = { _, m -> m.id }) { index, m ->
+                val isLast = index == messages.lastIndex
+                MessageBubble(
+                    m,
+                    selectedVoice,
+                    onEdit = if (!streaming && m.role == "user") {
+                        { editing = m; editText = m.content }
+                    } else null,
+                    onRegenerate = if (!streaming && isLast && m.role == "assistant") {
+                        { vm.regenerate(selectedModel) }
+                    } else null,
+                )
                 HorizontalDivider(color = Color(0xFF2A2A2A))
             }
             if (streaming || liveContent.isNotEmpty() || liveReasoning.isNotEmpty()) {
@@ -281,10 +298,40 @@ fun ChatScreen(conversationId: Int, onBack: () -> Unit, onOpenLibrary: () -> Uni
             onDismiss = { showSettings = false },
         )
     }
+
+    editing?.let { m ->
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text("Edit message") },
+            text = {
+                OutlinedTextField(
+                    value = editText,
+                    onValueChange = { editText = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    maxLines = 6,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val t = editText.trim()
+                    if (t.isNotEmpty()) vm.editMessage(m.id, t, selectedModel)
+                    editing = null
+                }) { Text("Send") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editing = null }) { Text("Cancel") }
+            },
+        )
+    }
 }
 
 @Composable
-fun MessageBubble(m: Message, voice: String?) {
+fun MessageBubble(
+    m: Message,
+    voice: String?,
+    onEdit: (() -> Unit)? = null,
+    onRegenerate: (() -> Unit)? = null,
+) {
     val isUser = m.role == "user"
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
@@ -303,22 +350,39 @@ fun MessageBubble(m: Message, voice: String?) {
                 }
             }
             if (isUser) {
-                Surface(
-                    color = BubbleUser,
-                    shape = RoundedCornerShape(16.dp),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier.align(Alignment.End),
                 ) {
-                    Text(
-                        m.content,
-                        color = Color(0xFFECECEC),
-                        fontSize = 15.sp,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    )
+                    onEdit?.let {
+                        IconButton(onClick = it, modifier = Modifier.size(28.dp)) {
+                            Icon(Icons.Default.Edit, "Edit", tint = Muted, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                    Surface(
+                        color = BubbleUser,
+                        shape = RoundedCornerShape(16.dp),
+                    ) {
+                        Text(
+                            m.content,
+                            color = Color(0xFFECECEC),
+                            fontSize = 15.sp,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    }
                 }
             } else {
                 MarkdownText(m.content)
-                TextButton(onClick = { TtsPlayer.enqueue(m.content, voice) }) {
-                    Text("🔊", fontSize = 14.sp)
+                Row {
+                    TextButton(onClick = { TtsPlayer.enqueue(m.content, voice) }) {
+                        Text("🔊", fontSize = 14.sp)
+                    }
+                    onRegenerate?.let {
+                        TextButton(onClick = it) {
+                            Text("↻ Regenerate", fontSize = 12.sp, color = Muted)
+                        }
+                    }
                 }
             }
         }
