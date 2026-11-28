@@ -30,7 +30,16 @@
   .msg { max-width: 760px; margin: 0 auto 20px; padding: 0 16px; display: flex; gap: 12px; }
   .avatar { width: 28px; height: 28px; border-radius: 50%; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; margin-top: 2px; }
   .avatar.user { background: #5436da; }
-  .avatar.ai { background: var(--accent); color: #000; }
+  .avatar.ai { background: var(--accent); }
+  .avatar svg { width: 15px; height: 15px; color: #fff; }
+  .msg.user .bubble { background: var(--msg-user); border-radius: 14px; padding: 10px 14px; }
+  svg.ic { display: inline-block; vertical-align: -3px; }
+  .speak-btn svg { width: 15px; height: 15px; vertical-align: -2px; }
+  .file-chip svg { width: 13px; height: 13px; vertical-align: -2px; color: var(--muted); }
+  .lib-item .lib-icon svg { width: 30px; height: 30px; color: var(--muted); }
+  #auto-speak-wrap svg { width: 14px; height: 14px; }
+  .brand-logo { width: 44px; height: 44px; color: var(--accent); margin-bottom: 6px; }
+  .brand-sm { width: 20px; height: 20px; color: var(--accent); vertical-align: -4px; margin-right: 6px; }
   .bubble { flex: 1; min-width: 0; line-height: 1.6; font-size: 15px; white-space: pre-wrap; word-wrap: break-word; }
   .bubble.reasoning { color: var(--muted); font-size: 13px; border-left: 2px solid var(--border); padding-left: 10px; margin-bottom: 8px; white-space: pre-wrap; }
   details.thinking { margin-bottom: 8px; }
@@ -114,7 +123,7 @@
 
 <div id="login-overlay">
   <div id="login-box">
-    <h2>AI Server</h2>
+    <h2><svg class="brand-sm" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.4 7.6a2 2 0 0 0 1.3 1.3L23 13l-7.3 2.1a2 2 0 0 0-1.3 1.3L12 24l-2.4-7.6a2 2 0 0 0-1.3-1.3L1 13l7.3-2.1a2 2 0 0 0 1.3-1.3Z"/></svg>AI Server</h2>
     <input id="token-input" type="password" placeholder="API token" autocomplete="off">
     <button id="login-btn">Connect</button>
   </div>
@@ -124,7 +133,7 @@
   <div id="lib-box">
     <div id="lib-header">
       <h3>Attachment Library</h3>
-      <button class="icon" id="lib-close">✕</button>
+      <button class="icon" id="lib-close" title="Close"><svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
     </div>
     <div id="lib-grid"></div>
   </div>
@@ -132,8 +141,8 @@
 
 <div id="sidebar">
   <header>
-    <strong>AI Server</strong>
-    <button class="icon" id="new-chat-btn" title="New chat">+</button>
+    <strong><svg class="brand-sm" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.4 7.6a2 2 0 0 0 1.3 1.3L23 13l-7.3 2.1a2 2 0 0 0-1.3 1.3L12 24l-2.4-7.6a2 2 0 0 0-1.3-1.3L1 13l7.3-2.1a2 2 0 0 0 1.3-1.3Z"/></svg>AI Server</strong>
+    <button class="icon" id="new-chat-btn" title="New chat"><svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M12 5v14"/></svg></button>
   </header>
   <div id="conv-list"></div>
   <footer id="conn-status">Not connected</footer>
@@ -142,6 +151,7 @@
 <div id="main">
   <div id="messages">
     <div id="empty-state">
+      <svg class="brand-logo" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.4 7.6a2 2 0 0 0 1.3 1.3L23 13l-7.3 2.1a2 2 0 0 0-1.3 1.3L12 24l-2.4-7.6a2 2 0 0 0-1.3-1.3L1 13l7.3-2.1a2 2 0 0 0 1.3-1.3Z"/></svg>
       <h1>AI Server</h1>
       <p>Start a new chat or pick one from the sidebar.</p>
     </div>
@@ -151,15 +161,15 @@
       <div id="attach-preview"></div>
       <textarea id="composer" rows="1" placeholder="Message AI Server"></textarea>
       <div id="composer-bar">
-        <button class="icon" id="attach-btn" title="Attach image">📎</button>
-        <button class="icon" id="lib-btn" title="Attach from library">🗂️</button>
+        <button class="icon" id="attach-btn" title="Attach file"><svg class="ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></button>
+        <button class="icon" id="lib-btn" title="Attach from library"><svg class="ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></button>
         <input type="file" id="file-input" accept="image/png,image/jpeg,image/webp,image/gif,.txt,.md,.markdown,.csv,.json,.pdf,.log,.py,.js,.ts,.tsx,.jsx,.html,.htm,.css,.xml,.yaml,.yml,.sql,.env,.ini,.cfg,.sh" multiple hidden>
         <select id="model-select"></select>
         <select id="voice-select" title="TTS voice"></select>
         <label id="auto-speak-wrap" title="Read replies aloud automatically">
-          <input type="checkbox" id="auto-speak"> 🔊 auto
+          <input type="checkbox" id="auto-speak"><svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg> auto
         </label>
-        <button class="icon" id="mic-btn" title="Voice input">🎤</button>
+        <button class="icon" id="mic-btn" title="Voice input"><svg class="ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg></button>
         <button id="send-btn">Send</button>
       </div>
     </div>
@@ -177,6 +187,22 @@ const state = {
 };
 
 const $ = (id) => document.getElementById(id);
+
+// ---------- SVG icons ----------
+const SPARK_PATH = 'M12 2l2.4 7.6a2 2 0 0 0 1.3 1.3L23 13l-7.3 2.1a2 2 0 0 0-1.3 1.3L12 24l-2.4-7.6a2 2 0 0 0-1.3-1.3L1 13l7.3-2.1a2 2 0 0 0 1.3-1.3Z';
+const ICONS = {
+  user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+  doc: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M16 13H8"/><path d="M16 17H8"/><path d="M10 9H8"/>',
+  volume: '<path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>',
+  mic: '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/>',
+};
+function svgIcon(name, size = 15) {
+  return `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
+}
+function sparkSvg(size = 15) {
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="currentColor">${SPARK_PATH}</svg>`;
+}
+const REC_SVG = '<svg class="ic" width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="6"/></svg>';
 
 // ---------- Minimal markdown renderer (XSS-safe: escapes first) ----------
 function md(src) {
@@ -304,7 +330,7 @@ function renderMessages(msgs) {
 }
 
 function showEmpty() {
-  $('messages').innerHTML = '<div id="empty-state"><h1>AI Server</h1><p>Send a message to start chatting.</p></div>';
+  $('messages').innerHTML = `<div id="empty-state"><svg class="brand-logo" viewBox="0 0 24 24" fill="currentColor"><path d="${SPARK_PATH}"/></svg><h1>AI Server</h1><p>Send a message to start chatting.</p></div>`;
 }
 
 function addMessageEl(role, content, idSuffix = '', attachments = []) {
@@ -315,7 +341,7 @@ function addMessageEl(role, content, idSuffix = '', attachments = []) {
   msg.className = 'msg' + (idSuffix ? ' ' + idSuffix : '');
   const avatar = document.createElement('div');
   avatar.className = `avatar ${role === 'user' ? 'user' : 'ai'}`;
-  avatar.textContent = role === 'user' ? 'U' : 'AI';
+  avatar.innerHTML = role === 'user' ? svgIcon('user', 14) : sparkSvg(15);
   const bubble = document.createElement('div');
   bubble.className = 'bubble';
   if (attachments.length) {
@@ -330,7 +356,8 @@ function addMessageEl(role, content, idSuffix = '', attachments = []) {
       } else if (att.file) {
         const chip = document.createElement('span');
         chip.className = 'file-chip';
-        chip.textContent = `📄 ${att.file}`;
+        chip.innerHTML = svgIcon('doc', 12);
+        chip.appendChild(document.createTextNode(' ' + att.file));
         thumbs.appendChild(chip);
       }
     }
@@ -380,7 +407,7 @@ async function send() {
   aiMsg.className = 'msg streaming';
   const avatar = document.createElement('div');
   avatar.className = 'avatar ai';
-  avatar.textContent = 'AI';
+  avatar.innerHTML = sparkSvg(15);
   const contentCol = document.createElement('div');
   contentCol.style.cssText = 'flex:1;min-width:0;';
   const bubble = document.createElement('div');
@@ -528,7 +555,8 @@ function renderAttachPreview() {
       div.appendChild(img);
     } else {
       div.classList.add('file-chip');
-      div.textContent = `📄 ${att.name}`;
+      div.innerHTML = svgIcon('doc', 13);
+      div.appendChild(document.createTextNode(' ' + att.name));
       div.style.cssText = 'width:auto;height:auto;padding:6px 10px;';
     }
     const rm = document.createElement('button');
@@ -572,10 +600,10 @@ async function openLibrary() {
         img.loading = 'lazy';
         div.appendChild(img);
       } else {
-        const icon = document.createElement('div');
-        icon.className = 'lib-icon';
-        icon.textContent = item.mime === 'application/pdf' ? '📕' : '📄';
-        div.appendChild(icon);
+        const iconEl = document.createElement('div');
+        iconEl.className = 'lib-icon';
+        iconEl.innerHTML = svgIcon('doc', 30);
+        div.appendChild(iconEl);
       }
       const name = document.createElement('div');
       name.className = 'lib-name';
@@ -615,7 +643,7 @@ function clearPendingAttachments() {
 function addSpeakBtn(container, text) {
   const btn = document.createElement('button');
   btn.className = 'speak-btn';
-  btn.textContent = '🔊';
+  btn.innerHTML = svgIcon('volume', 14);
   btn.title = 'Read aloud';
   btn.onclick = () => speak(text, btn);
   container.appendChild(btn);
@@ -676,7 +704,7 @@ function extractReadySentences(text, from) {
 }
 
 async function speak(text, btn = null) {
-  if (btn) { btn.disabled = true; btn.dataset.orig = btn.textContent; btn.textContent = '…'; }
+  if (btn) { btn.disabled = true; btn.dataset.orig = btn.innerHTML; btn.textContent = '…'; }
   try {
     const res = await api('/voice/speak', {
       method: 'POST',
@@ -685,12 +713,12 @@ async function speak(text, btn = null) {
     const blob = await res.blob();
     const audio = new Audio(URL.createObjectURL(blob));
     const restore = () => {
-      if (btn) { btn.textContent = btn.dataset.orig || '🔊'; btn.disabled = false; }
+      if (btn) { btn.innerHTML = btn.dataset.orig || svgIcon('volume', 14); btn.disabled = false; }
     };
     audio.onended = audio.onerror = restore;
     await audio.play();
   } catch (e) {
-    if (btn) { btn.textContent = btn.dataset.orig || '🔊'; btn.disabled = false; }
+    if (btn) { btn.innerHTML = btn.dataset.orig || svgIcon('volume', 14); btn.disabled = false; }
     if (!btn) console.warn('Auto-speak failed:', e.message);
   }
 }
@@ -709,7 +737,7 @@ $('mic-btn').onclick = async () => {
     processor.connect(audioCtx.destination);
     recState = { stream, audioCtx, source, processor, chunks, sampleRate: audioCtx.sampleRate };
     $('mic-btn').classList.add('recording');
-    $('mic-btn').textContent = '⏺';
+    $('mic-btn').innerHTML = REC_SVG;
   } catch (e) {
     alert(`Microphone access failed: ${e.message}`);
   }
@@ -719,7 +747,7 @@ function stopRecording() {
   const r = recState;
   recState = null;
   $('mic-btn').classList.remove('recording');
-  $('mic-btn').textContent = '🎤';
+  $('mic-btn').innerHTML = svgIcon('mic', 15);
   r.processor.disconnect();
   r.source.disconnect();
   r.stream.getTracks().forEach(t => t.stop());
@@ -771,7 +799,7 @@ async function transcribeBlob(wavBlob) {
   } catch (e) {
     alert(`Transcription failed: ${e.message}`);
   } finally {
-    $('mic-btn').textContent = '🎤';
+    $('mic-btn').innerHTML = svgIcon('mic', 15);
   }
 }
 
