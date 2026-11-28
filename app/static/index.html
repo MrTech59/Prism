@@ -103,7 +103,7 @@
   #composer { width: 100%; background: none; border: none; color: var(--text); font-size: 15px; resize: none; outline: none; font-family: inherit; max-height: 200px; }
   #composer::placeholder { color: var(--muted); }
   #composer-bar { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
-  #model-select, #voice-select { background: #2a2a2a; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 4px 8px; font-size: 13px; }
+  #model-radios, #voice-radios { max-height: 180px; overflow-y: auto; }
   #send-btn { margin-left: auto; background: var(--accent); color: #000; border: none; border-radius: 8px; padding: 6px 16px; font-weight: 600; cursor: pointer; }
   #send-btn:disabled { opacity: 0.4; cursor: default; }
   #stop-btn { background: #c0392b; color: #fff; border: none; border-radius: 8px; padding: 6px 12px; cursor: pointer; display: flex; align-items: center; }
@@ -121,6 +121,20 @@
   #edit-actions button { padding: 7px 16px; border-radius: 8px; border: none; cursor: pointer; font-weight: 600; }
   #edit-cancel { background: #2a2a2a; color: var(--text); }
   #edit-send { background: var(--accent); color: #000; }
+
+  #settings-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); display: flex; align-items: center; justify-content: center; z-index: 16; }
+  #settings-box { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 20px; width: min(480px, 92vw); max-height: 80vh; overflow-y: auto; }
+  #settings-box h3 { font-size: 15px; margin-bottom: 14px; }
+  .set-section { margin-bottom: 14px; }
+  .set-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px; }
+  .set-row { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text); cursor: pointer; padding: 6px 0; }
+  .set-row input { accent-color: var(--accent); }
+  .set-choice { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; cursor: pointer; font-size: 13px; }
+  .set-choice:hover { background: #2a2a2a; }
+  .set-choice input { accent-color: var(--accent); }
+  .set-choice .role { color: var(--muted); font-size: 11px; margin-left: auto; }
+  .model-chip { background: #2a2a2a; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 4px 10px; font-size: 12px; cursor: pointer; max-width: 180px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .model-chip:hover { background: #333; }
 
   /* Login overlay */
   #login-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); display: flex; align-items: center; justify-content: center; z-index: 10; }
@@ -141,6 +155,26 @@
     <h2><svg class="brand-sm" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.4 7.6a2 2 0 0 0 1.3 1.3L23 13l-7.3 2.1a2 2 0 0 0-1.3 1.3L12 24l-2.4-7.6a2 2 0 0 0-1.3-1.3L1 13l7.3-2.1a2 2 0 0 0 1.3-1.3Z"/></svg>Prism</h2>
     <input id="token-input" type="password" placeholder="API token" autocomplete="off">
     <button id="login-btn">Connect</button>
+  </div>
+</div>
+
+<div id="settings-overlay" class="hidden">
+  <div id="settings-box">
+    <h3>Settings</h3>
+    <div class="set-section">
+      <div class="set-label">Model</div>
+      <div id="model-radios"></div>
+    </div>
+    <div class="set-section">
+      <div class="set-label">Voice</div>
+      <div id="voice-radios"></div>
+    </div>
+    <label class="set-row" title="Read replies aloud automatically">
+      <input type="checkbox" id="auto-speak"> Auto-speak replies
+    </label>
+    <div id="edit-actions">
+      <button id="settings-close">Done</button>
+    </div>
   </div>
 </div>
 
@@ -190,11 +224,8 @@
         <button class="icon" id="attach-btn" title="Attach file"><svg class="ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></button>
         <button class="icon" id="lib-btn" title="Attach from library"><svg class="ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></button>
         <input type="file" id="file-input" accept="image/png,image/jpeg,image/webp,image/gif,.txt,.md,.markdown,.csv,.json,.pdf,.log,.py,.js,.ts,.tsx,.jsx,.html,.htm,.css,.xml,.yaml,.yml,.sql,.env,.ini,.cfg,.sh" multiple hidden>
-        <select id="model-select"></select>
-        <select id="voice-select" title="TTS voice"></select>
-        <label id="auto-speak-wrap" title="Read replies aloud automatically">
-          <input type="checkbox" id="auto-speak"><svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg> auto
-        </label>
+        <button class="model-chip" id="model-chip" title="Switch model">…</button>
+        <button class="icon" id="settings-btn" title="Settings"><svg class="ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3"/><path d="M14 2v4M8 10v4M16 18v4"/></svg></button>
         <button class="icon" id="mic-btn" title="Voice input"><svg class="ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg></button>
         <button id="stop-btn" class="hidden" title="Stop generating"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button>
         <button id="send-btn">Send</button>
@@ -210,6 +241,8 @@ const state = {
   activeId: null,
   streaming: false,
   models: [],
+  model: null,
+  voice: null,
   pendingAttachments: [],  // {id, previewUrl, name}
 };
 
@@ -300,15 +333,33 @@ $('token-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('
 async function loadModels() {
   const data = await (await api('/chat/models')).json();
   state.models = data.models;
-  const sel = $('model-select');
-  sel.innerHTML = '';
+  state.model = data.default;
+  const box = $('model-radios');
+  box.innerHTML = '';
   for (const m of data.models) {
-    const opt = document.createElement('option');
-    opt.value = m.id;
-    opt.textContent = `${m.id} (${m.role})`;
-    if (m.id === data.default) opt.selected = true;
-    sel.appendChild(opt);
+    const label = document.createElement('label');
+    label.className = 'set-choice';
+    const radio = document.createElement('input');
+    radio.type = 'radio';
+    radio.name = 'model';
+    radio.value = m.id;
+    radio.checked = m.id === data.default;
+    radio.onchange = () => { state.model = m.id; updateModelChip(); };
+    label.appendChild(radio);
+    label.appendChild(document.createTextNode(m.id));
+    const role = document.createElement('span');
+    role.className = 'role';
+    role.textContent = m.role;
+    label.appendChild(role);
+    box.appendChild(label);
   }
+  updateModelChip();
+}
+
+function updateModelChip() {
+  const m = (state.models || []).find(x => x.id === state.model);
+  $('model-chip').textContent = m ? `${m.role}: ${m.id.split('/').pop().slice(0, 24)}` : 'model';
+  $('model-chip').title = state.model || '';
 }
 
 // ---------- Conversations ----------
@@ -571,7 +622,7 @@ async function send() {
   const body = {
     conversation_id: state.activeId,
     message: text,
-    model: $('model-select').value,
+    model: state.model,
     reasoning_effort: 'low',
     attachments: attachments.map(a => a.id),
   };
@@ -601,7 +652,7 @@ $('edit-send').onclick = async () => {
   await streamResponse('/chat/completions', {
     conversation_id: state.activeId,
     message: t,
-    model: $('model-select').value,
+    model: state.model,
     reasoning_effort: 'low',
     edit_message_id: msgId,
   }, bubble, contentCol, aiMsg, true);
@@ -611,7 +662,7 @@ async function regenerate() {
   if (state.streaming || !state.activeId) return;
   const { bubble, contentCol, aiMsg } = createAiPlaceholder();
   await streamResponse(`/chat/${state.activeId}/regenerate`, {
-    model: $('model-select').value,
+    model: state.model,
     reasoning_effort: 'low',
   }, bubble, contentCol, aiMsg, true);
 }
@@ -777,7 +828,7 @@ function speakClip(text) {
   return (async () => {
     const res = await api('/voice/speak', {
       method: 'POST',
-      body: JSON.stringify({ text, voice: $('voice-select').value || null }),
+      body: JSON.stringify({ text, voice: state.voice || null }),
     });
     const blob = await res.blob();
     const audio = new Audio(URL.createObjectURL(blob));
@@ -813,7 +864,7 @@ async function speak(text, btn = null) {
   try {
     const res = await api('/voice/speak', {
       method: 'POST',
-      body: JSON.stringify({ text, voice: $('voice-select').value || null }),
+      body: JSON.stringify({ text, voice: state.voice || null }),
     });
     const blob = await res.blob();
     const audio = new Audio(URL.createObjectURL(blob));
@@ -919,6 +970,12 @@ function autoResize() {
   composer.style.height = Math.min(composer.scrollHeight, 200) + 'px';
 }
 $('send-btn').onclick = send;
+$('model-chip').onclick = () => $('settings-overlay').classList.remove('hidden');
+$('settings-btn').onclick = () => $('settings-overlay').classList.remove('hidden');
+$('settings-close').onclick = () => $('settings-overlay').classList.add('hidden');
+$('settings-overlay').addEventListener('click', (e) => {
+  if (e.target === $('settings-overlay')) $('settings-overlay').classList.add('hidden');
+});
 $('auto-speak').checked = localStorage.getItem('ai_auto_speak') === '1';
 $('auto-speak').addEventListener('change', (e) => {
   localStorage.setItem('ai_auto_speak', e.target.checked ? '1' : '0');
@@ -927,15 +984,22 @@ $('auto-speak').addEventListener('change', (e) => {
 async function loadVoices() {
   try {
     const data = await (await api('/voice/voices')).json();
-    const sel = $('voice-select');
-    sel.innerHTML = '';
+    const box = $('voice-radios');
+    box.innerHTML = '';
     const def = (data.default || '').replace(/^.*\//, '').replace(/\.onnx$/, '');
+    state.voice = def || null;
     for (const v of data.voices) {
-      const opt = document.createElement('option');
-      opt.value = v;
-      opt.textContent = v.replace('en_US-', '').replace('-medium', '');
-      if (v === def) opt.selected = true;
-      sel.appendChild(opt);
+      const label = document.createElement('label');
+      label.className = 'set-choice';
+      const radio = document.createElement('input');
+      radio.type = 'radio';
+      radio.name = 'voice';
+      radio.value = v;
+      radio.checked = v === def;
+      radio.onchange = () => { state.voice = v; };
+      label.appendChild(radio);
+      label.appendChild(document.createTextNode(v.replace('en_US-', '').replace('-medium', '')));
+      box.appendChild(label);
     }
   } catch { /* TTS optional */ }
 }
