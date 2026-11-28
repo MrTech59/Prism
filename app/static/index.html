@@ -624,16 +624,26 @@ async function streamResponse(url, body, bubble, contentCol, aiMsg, refreshOnDon
   let gotContent = false;
   let spokenUpTo = 0;
   let fullText = '';
-  let toolLog = null;
-  const toolLine = (cls, text) => {
-    if (!toolLog) {
-      toolLog = document.createElement('div');
-      contentCol.appendChild(toolLog);
+  const ensureThinking = () => {
+    if (!thinkingDetails) {
+      thinkingDetails = document.createElement('details');
+      thinkingDetails.className = 'thinking';
+      thinkingDetails.open = true;
+      const summary = document.createElement('summary');
+      summary.textContent = 'Thinking…';
+      thinkingBody = document.createElement('div');
+      thinkingBody.className = 'reasoning-body';
+      thinkingDetails.appendChild(summary);
+      thinkingDetails.appendChild(thinkingBody);
+      contentCol.insertBefore(thinkingDetails, bubble);
     }
+    return thinkingBody;
+  };
+  const toolLine = (cls, text) => {
     const div = document.createElement('div');
     div.className = 'tool-line ' + cls;
     div.textContent = text;
-    toolLog.appendChild(div);
+    ensureThinking().appendChild(div);
     $('messages').scrollTop = $('messages').scrollHeight;
   };
   state.abortCtrl = new AbortController();
@@ -661,18 +671,7 @@ async function streamResponse(url, body, bubble, contentCol, aiMsg, refreshOnDon
         let data;
         try { data = JSON.parse(line.slice(5).trim()); } catch { continue; }
         if (data.reasoning) {
-          if (!thinkingDetails) {
-            thinkingDetails = document.createElement('details');
-            thinkingDetails.className = 'thinking';
-            thinkingDetails.open = true;
-            const summary = document.createElement('summary');
-            summary.textContent = 'Thinking…';
-            thinkingBody = document.createElement('div');
-            thinkingBody.className = 'reasoning-body';
-            thinkingDetails.appendChild(summary);
-            thinkingDetails.appendChild(thinkingBody);
-            contentCol.insertBefore(thinkingDetails, bubble);
-          }
+          ensureThinking();
           if (shimmer.parentNode) shimmer.remove();
           thinkingBody.textContent += data.reasoning;
         } else if (data.delta) {
