@@ -353,7 +353,8 @@
           <option value="daily">daily at</option>
           <option value="interval">every N min</option>
         </select>
-        <input id="sched-value" class="set-select" placeholder="08:00 / 60" style="width:90px">
+        <select id="sched-time" class="set-select" style="width:90px"></select>
+        <input id="sched-value" class="set-select" placeholder="60" style="width:90px;display:none">
         <button id="sched-add">Add</button>
       </div>
       <div id="sched-status" class="set-hint"></div>
@@ -1510,14 +1511,35 @@ async function loadSchedulePanel() {
   }
 }
 
+// Populate the daily-time dropdown: every 30 minutes, 00:00–23:30
+(function () {
+  const sel = $('sched-time');
+  for (let h = 0; h < 24; h++) {
+    for (const m of [0, 30]) {
+      const opt = document.createElement('option');
+      opt.value = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+      opt.textContent = opt.value;
+      sel.appendChild(opt);
+    }
+  }
+  sel.value = '08:00';
+})();
+
+$('sched-type').onchange = () => {
+  const daily = $('sched-type').value === 'daily';
+  $('sched-time').style.display = daily ? '' : 'none';
+  $('sched-value').style.display = daily ? 'none' : '';
+};
+
 $('sched-add').onclick = async () => {
   const prompt = $('sched-prompt').value.trim();
-  const schedule_value = $('sched-value').value.trim();
+  const daily = $('sched-type').value === 'daily';
+  const schedule_value = daily ? $('sched-time').value : $('sched-value').value.trim();
   if (!prompt || !schedule_value) { $('sched-status').textContent = 'Prompt and schedule required'; return; }
   try {
     const res = await api('/schedule', { method: 'POST', body: JSON.stringify({ prompt, schedule_type: $('sched-type').value, schedule_value }) });
     if (!res.ok) { const d = await res.json().catch(() => ({})); $('sched-status').textContent = d.detail || 'Add failed'; return; }
-    $('sched-prompt').value = ''; $('sched-value').value = '';
+    $('sched-prompt').value = '';
     $('sched-status').textContent = 'Task added';
     loadSchedulePanel();
   } catch (e) {
