@@ -22,7 +22,9 @@
   .conv { padding: 8px 10px; border-radius: 6px; cursor: pointer; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .conv:hover { background: #2a2a2a; }
   .conv.active { background: #333; }
-  #sidebar footer { padding: 10px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); }
+  #sidebar footer { padding: 10px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  #sidebar-footer .icon { font-size: 12px; padding: 4px 8px; white-space: nowrap; }
+  #conn-status { margin-left: auto; }
 
   /* Main */
   #main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
@@ -205,7 +207,10 @@
     <button class="icon" id="new-chat-btn" title="New chat"><svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M12 5v14"/></svg></button>
   </header>
   <div id="conv-list"></div>
-  <footer id="conn-status">Not connected</footer>
+  <footer id="sidebar-footer">
+    <button class="icon" id="settings-btn" title="Settings"><svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3"/><path d="M14 2v4M8 10v4M16 18v4"/></svg> Settings</button>
+    <span id="conn-status">Not connected</span>
+  </footer>
 </div>
 
 <div id="main">
@@ -225,7 +230,6 @@
         <button class="icon" id="lib-btn" title="Attach from library"><svg class="ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></button>
         <input type="file" id="file-input" accept="image/png,image/jpeg,image/webp,image/gif,.txt,.md,.markdown,.csv,.json,.pdf,.log,.py,.js,.ts,.tsx,.jsx,.html,.htm,.css,.xml,.yaml,.yml,.sql,.env,.ini,.cfg,.sh" multiple hidden>
         <button class="model-chip" id="model-chip" title="Switch model">…</button>
-        <button class="icon" id="settings-btn" title="Settings"><svg class="ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3"/><path d="M14 2v4M8 10v4M16 18v4"/></svg></button>
         <button class="icon" id="mic-btn" title="Voice input"><svg class="ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg></button>
         <button id="stop-btn" class="hidden" title="Stop generating"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button>
         <button id="send-btn">Send</button>
