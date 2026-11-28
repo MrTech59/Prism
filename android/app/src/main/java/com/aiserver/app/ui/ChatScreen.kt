@@ -71,6 +71,7 @@ fun ChatScreen(conversationId: Int, onBack: () -> Unit, onOpenLibrary: () -> Uni
     var editing by remember { mutableStateOf<Message?>(null) }
     var editText by remember { mutableStateOf("") }
     var showCamera by remember { mutableStateOf(false) }
+    var attachMenu by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -196,17 +197,47 @@ fun ChatScreen(conversationId: Int, onBack: () -> Unit, onOpenLibrary: () -> Uni
                         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.Bottom,
                     ) {
-                        IconButton(onClick = { cameraPermission.launch(Manifest.permission.CAMERA) }) {
-                            Icon(Icons.Default.PhotoCamera, "Look mode")
-                        }
-                        IconButton(onClick = { imagePicker.launch("image/*") }) {
-                            Icon(Icons.Default.Image, "Image")
-                        }
-                        IconButton(onClick = { docPicker.launch(arrayOf("*/*")) }) {
-                            Icon(Icons.Default.Description, "File")
-                        }
-                        IconButton(onClick = onOpenLibrary) {
-                            Icon(Icons.Default.Folder, "Library")
+                        Box {
+                            IconButton(onClick = { attachMenu = true }) {
+                                Icon(Icons.Default.AttachFile, "Attach")
+                            }
+                            DropdownMenu(
+                                expanded = attachMenu,
+                                onDismissRequest = { attachMenu = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Camera (look mode)") },
+                                    leadingIcon = { Icon(Icons.Default.PhotoCamera, null) },
+                                    onClick = {
+                                        attachMenu = false
+                                        cameraPermission.launch(Manifest.permission.CAMERA)
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Photos") },
+                                    leadingIcon = { Icon(Icons.Default.Image, null) },
+                                    onClick = {
+                                        attachMenu = false
+                                        imagePicker.launch("image/*")
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Documents") },
+                                    leadingIcon = { Icon(Icons.Default.Description, null) },
+                                    onClick = {
+                                        attachMenu = false
+                                        docPicker.launch(arrayOf("*/*"))
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Library") },
+                                    leadingIcon = { Icon(Icons.Default.Folder, null) },
+                                    onClick = {
+                                        attachMenu = false
+                                        onOpenLibrary()
+                                    },
+                                )
+                            }
                         }
                         OutlinedTextField(
                             value = text,
