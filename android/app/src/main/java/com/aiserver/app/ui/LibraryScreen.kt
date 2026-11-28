@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -90,7 +91,14 @@ fun LibraryScreen(pickMode: Boolean, onBack: () -> Unit) {
                             Box(
                                 Modifier.fillMaxWidth().aspectRatio(1f),
                                 contentAlignment = Alignment.Center,
-                            ) { Text("📄", fontSize = 32.sp) }
+                            ) {
+                                Icon(
+                                    Icons.Default.Description,
+                                    null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(32.dp),
+                                )
+                            }
                         }
                         Text(
                             up.filename,

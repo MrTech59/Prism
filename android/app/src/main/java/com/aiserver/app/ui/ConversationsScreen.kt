@@ -6,6 +6,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material3.*
@@ -33,7 +34,18 @@ fun ConversationsScreen(onOpen: (Int) -> Unit, onNewChat: (Int) -> Unit, onLibra
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("AI Server") },
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Default.AutoAwesome,
+                            null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("AI Server")
+                    }
+                },
                 actions = {
                     IconButton(onClick = onLibrary) {
                         Icon(Icons.Default.Folder, contentDescription = "Attachment library")

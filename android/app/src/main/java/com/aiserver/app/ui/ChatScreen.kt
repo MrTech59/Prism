@@ -243,7 +243,13 @@ fun ChatScreen(conversationId: Int, onBack: () -> Unit, onOpenLibrary: () -> Uni
                                 pending = emptyList()
                                 vm.send(msg, ids, selectedModel)
                             },
-                        ) { Icon(Icons.AutoMirrored.Filled.Send, "Send") }
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.Send,
+                                "Send",
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                     }
                 }
             }
@@ -342,7 +348,14 @@ fun MessageBubble(
                 if (isUser) Color(0xFF5436DA) else Color(0xFF10A37F)
             ),
             contentAlignment = Alignment.Center,
-        ) { Text(if (isUser) "U" else "AI", fontSize = 12.sp, color = Color.White) }
+        ) {
+            Icon(
+                if (isUser) Icons.Default.Person else Icons.Default.AutoAwesome,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(16.dp),
+            )
+        }
         Column(Modifier.weight(1f)) {
             if (m.attachments.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 4.dp)) {
@@ -375,12 +388,14 @@ fun MessageBubble(
             } else {
                 MarkdownText(m.content)
                 Row {
-                    TextButton(onClick = { TtsPlayer.enqueue(m.content, voice) }) {
-                        Text("🔊", fontSize = 14.sp)
+                    IconButton(onClick = { TtsPlayer.enqueue(m.content, voice) }, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.AutoMirrored.Filled.VolumeUp, "Listen", tint = Muted, modifier = Modifier.size(18.dp))
                     }
                     onRegenerate?.let {
-                        TextButton(onClick = it) {
-                            Text("↻ Regenerate", fontSize = 12.sp, color = Muted)
+                        TextButton(onClick = it, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                            Icon(Icons.Default.Refresh, null, tint = Muted, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Regenerate", fontSize = 12.sp, color = Muted)
                         }
                     }
                 }
@@ -398,7 +413,9 @@ fun StreamingBubble(reasoning: String, content: String) {
         Box(
             Modifier.size(28.dp).clip(CircleShape).background(Color(0xFF10A37F)),
             contentAlignment = Alignment.Center,
-        ) { Text("AI", fontSize = 12.sp, color = Color.White) }
+        ) {
+            Icon(Icons.Default.AutoAwesome, null, tint = Color.White, modifier = Modifier.size(16.dp))
+        }
         Column(Modifier.weight(1f)) {
             if (reasoning.isNotEmpty()) {
                 Text(
@@ -427,7 +444,11 @@ fun AttachmentChip(a: AttachmentMeta) {
         )
     } else {
         Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFF2A2A2A)) {
-            Text("📄 ${a.filename.take(24)}", fontSize = 11.sp, modifier = Modifier.padding(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                Icon(Icons.Default.Description, null, tint = Muted, modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(a.filename.take(24), fontSize = 11.sp)
+            }
         }
     }
 }

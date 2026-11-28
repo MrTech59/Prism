@@ -2,7 +2,12 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
+    <!-- main four-point sparkle -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M54,30 L78,54 L54,78 L30,54 Z" />
+        android:pathData="M54,28 C56.6,41 60.4,46.4 73,54 C60.4,61.6 56.6,67 54,80 C51.4,67 47.6,61.6 35,54 C47.6,46.4 51.4,41 54,28 Z" />
+    <!-- small secondary sparkle -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M76,66 C76.9,70.4 78.6,72.1 83,73 C78.6,73.9 76.9,75.6 76,80 C75.1,75.6 73.4,73.9 69,73 C73.4,72.1 75.1,70.4 76,66 Z" />
 </vector>
