@@ -38,13 +38,15 @@ async def _local(code: str) -> str:
 
 
 async def _docker(code: str) -> str:
-    image = get_app_setting("code_exec_image") or "python:3.12-slim"
+    image = get_app_setting("code_exec_image") or "prism-code:latest"
     host = get_app_setting("code_exec_host") or "root@192.168.3.137"
+    # Try python3 then python so slim/distroless-style images both work
+    inner = "if command -v python3 >/dev/null 2>&1; then exec python3 -; elif command -v python >/dev/null 2>&1; then exec python -; else echo 'no python in image' >&2; exit 127; fi"
     cmd = [
         "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
         "-o", "StrictHostKeyChecking=accept-new",
         host,
-        f"docker run --rm -i --network none {image} python -",
+        f"docker run --rm -i --network none {image} sh -c {inner!r}",
     ]
     try:
         proc = await asyncio.create_subprocess_exec(

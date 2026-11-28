@@ -38,7 +38,7 @@ def get_settings_view():
         secondary_model=secondary,
         nim_key_set=bool(get_app_setting("nim_api_key")),
         code_exec_backend=get_app_setting("code_exec_backend") or "local",
-        code_exec_image=get_app_setting("code_exec_image") or "python:3.12-slim",
+        code_exec_image=get_app_setting("code_exec_image") or "prism-code:latest",
     )
 
 
