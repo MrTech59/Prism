@@ -104,6 +104,8 @@
   #agent-view-img { flex: 1; min-height: 0; width: 100%; object-fit: contain; background: #000; display: block; cursor: crosshair; user-select: none; -webkit-user-drag: none; }
   #agent-view-img:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
   #agent-view-hint { font-size: 10px; color: var(--muted); }
+  #agent-view-activity { display: none; padding: 4px 10px; font-size: 11px; color: var(--accent); border-bottom: 1px solid var(--border); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #agent-view-activity.show { display: block; }
   #agent-view-intervene { background: none; border: 1px solid var(--border); color: var(--muted); cursor: pointer; font-size: 12px; padding: 2px 8px; border-radius: 6px; white-space: nowrap; }
   #agent-view-intervene:hover { color: var(--text); }
   #agent-view-intervene.active { background: #c0392b; border-color: #c0392b; color: #fff; animation: pulse 1.6s infinite; }
@@ -236,6 +238,7 @@
 
 <div id="agent-view">
   <div id="agent-view-bar"><span class="av-title">Agent view</span><span class="av-url"></span><span class="av-hint" id="agent-view-hint">click to focus, then type</span><button id="agent-view-intervene" title="Take control — pauses the agent">🎮 control</button><button id="agent-view-close">×</button></div>
+  <div id="agent-view-activity"></div>
   <img id="agent-view-img" alt="agent view" tabindex="0">
 </div>
 
@@ -697,6 +700,7 @@ async function streamResponse(url, body, bubble, contentCol, aiMsg, refreshOnDon
           ensureThinking();
           if (shimmer.parentNode) shimmer.remove();
           thinkingBody.textContent += data.reasoning;
+          if (agentViewOn && !agentBusy) agentActivity('thinking…');
         } else if (data.delta) {
           if (!gotContent) { gotContent = true; if (shimmer.parentNode) shimmer.remove(); }
           fullText += data.delta;
@@ -708,6 +712,8 @@ async function streamResponse(url, body, bubble, contentCol, aiMsg, refreshOnDon
           }
         } else if (data.tool_call) {
           const tc = data.tool_call;
+          agentBusy = true;
+          if (agentViewOn) agentActivity(`⚙ ${tc.name}(${JSON.stringify(tc.arguments || {})})`);
           toolLine('call', `⚙ ${tc.name}(${JSON.stringify(tc.arguments || {})})`);
         } else if (data.tool_result) {
           const tr = data.tool_result;
@@ -715,7 +721,11 @@ async function streamResponse(url, body, bubble, contentCol, aiMsg, refreshOnDon
         } else if (data.error) {
           if (shimmer.parentNode) shimmer.remove();
           bubble.textContent = `Error: ${data.error}`;
+          agentBusy = false;
+          agentActivity(null);
         } else if (data.done) {
+          agentBusy = false;
+          agentActivity(null);
           if (thinkingDetails) {
             thinkingDetails.open = false;
             thinkingDetails.querySelector('summary').textContent = 'Thought process';
@@ -1560,6 +1570,14 @@ let agentTargetId = null;
 let agentStreamAbort = null;
 let agentStreamRetry = null;
 let agentIntervene = false;
+let agentBusy = false;
+
+function agentActivity(text) {
+  const el = $('agent-view-activity');
+  if (!el) return;
+  if (text) { el.textContent = text; el.classList.add('show'); }
+  else { el.textContent = ''; el.classList.remove('show'); }
+}
 
 async function setAgentIntervene(on) {
   agentIntervene = on;

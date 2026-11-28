@@ -382,6 +382,7 @@ async def frame_stream():
     last_ts = 0.0
     last_fresh = 0.0
     last_send = 0.0
+    last_frame_time = 0.0
     try:
         while True:
             now = time.monotonic()
@@ -414,6 +415,7 @@ async def frame_stream():
             frame = sess.get("frame")
             if frame is not None and frame[0] != last_ts:
                 last_ts = frame[0]
+                last_frame_time = now
                 last_send = now
                 payload = json.dumps({
                     "url": target.get("url", ""),
@@ -421,6 +423,28 @@ async def frame_stream():
                     "img": base64.b64encode(frame[1]).decode("ascii"),
                 })
                 yield f"event: frame\ndata: {payload}\n\n"
+            elif now - last_frame_time > 3.0:
+                # Screencast can be throttled (e.g. background tab) — force
+                # a fresh capture so the view can't go stale.
+                data = None
+                try:
+                    msg = await _cdp(sess, "Page.captureScreenshot", {
+                        "format": "jpeg", "quality": 55,
+                    }, timeout=CAPTURE_TIMEOUT)
+                    data = (msg.get("result") or {}).get("data")
+                except Exception as exc:  # noqa: BLE001
+                    log.debug("stream fallback capture failed: %r", exc)
+                    await _drop_session(tid)
+                last_frame_time = now
+                if data:
+                    last_send = now
+                    payload = json.dumps({
+                        "url": target.get("url", ""),
+                        "target": tid,
+                        "img": data,
+                    })
+                    yield f"event: frame\ndata: {payload}\n\n"
+                await asyncio.sleep(1.0)
             elif now - last_send > 5.0:
                 last_send = now
                 yield ": ka\n\n"
