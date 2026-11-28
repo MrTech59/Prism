@@ -107,7 +107,7 @@ fun LoginScreen(onLogin: () -> Unit) {
             modifier = Modifier.size(48.dp),
         )
         Spacer(Modifier.height(8.dp))
-        Text("AI Server", style = MaterialTheme.typography.headlineMedium)
+        Text("Prism", style = MaterialTheme.typography.headlineMedium)
         Spacer(Modifier.height(24.dp))
         OutlinedTextField(
             value = url,

@@ -43,7 +43,7 @@ fun ConversationsScreen(onOpen: (Int) -> Unit, onNewChat: (Int) -> Unit, onLibra
                             modifier = Modifier.size(22.dp),
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text("AI Server")
+                        Text("Prism")
                     }
                 },
                 actions = {

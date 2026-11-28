@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>AI Server</title>
+<title>Prism</title>
 <style>
   :root {
     --bg: #212121; --panel: #171717; --msg-user: #2f2f2f; --msg-ai: #2f2f2f;
@@ -106,6 +106,21 @@
   #model-select, #voice-select { background: #2a2a2a; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 4px 8px; font-size: 13px; }
   #send-btn { margin-left: auto; background: var(--accent); color: #000; border: none; border-radius: 8px; padding: 6px 16px; font-weight: 600; cursor: pointer; }
   #send-btn:disabled { opacity: 0.4; cursor: default; }
+  #stop-btn { background: #c0392b; color: #fff; border: none; border-radius: 8px; padding: 6px 12px; cursor: pointer; display: flex; align-items: center; }
+  #stop-btn.hidden { display: none; }
+
+  .msg-action { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 12px; padding: 4px 8px; border-radius: 6px; display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; }
+  .msg-action:hover { color: var(--text); background: #333; }
+  .msg-action svg { width: 13px; height: 13px; }
+
+  #edit-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); display: flex; align-items: center; justify-content: center; z-index: 15; }
+  #edit-box { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 20px; width: min(560px, 92vw); }
+  #edit-box h3 { font-size: 15px; margin-bottom: 12px; }
+  #edit-text { width: 100%; background: #2a2a2a; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-family: inherit; font-size: 14px; resize: vertical; min-height: 90px; }
+  #edit-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+  #edit-actions button { padding: 7px 16px; border-radius: 8px; border: none; cursor: pointer; font-weight: 600; }
+  #edit-cancel { background: #2a2a2a; color: var(--text); }
+  #edit-send { background: var(--accent); color: #000; }
 
   /* Login overlay */
   #login-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); display: flex; align-items: center; justify-content: center; z-index: 10; }
@@ -123,9 +138,20 @@
 
 <div id="login-overlay">
   <div id="login-box">
-    <h2><svg class="brand-sm" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.4 7.6a2 2 0 0 0 1.3 1.3L23 13l-7.3 2.1a2 2 0 0 0-1.3 1.3L12 24l-2.4-7.6a2 2 0 0 0-1.3-1.3L1 13l7.3-2.1a2 2 0 0 0 1.3-1.3Z"/></svg>AI Server</h2>
+    <h2><svg class="brand-sm" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.4 7.6a2 2 0 0 0 1.3 1.3L23 13l-7.3 2.1a2 2 0 0 0-1.3 1.3L12 24l-2.4-7.6a2 2 0 0 0-1.3-1.3L1 13l7.3-2.1a2 2 0 0 0 1.3-1.3Z"/></svg>Prism</h2>
     <input id="token-input" type="password" placeholder="API token" autocomplete="off">
     <button id="login-btn">Connect</button>
+  </div>
+</div>
+
+<div id="edit-overlay" class="hidden">
+  <div id="edit-box">
+    <h3>Edit message</h3>
+    <textarea id="edit-text" rows="5"></textarea>
+    <div id="edit-actions">
+      <button id="edit-cancel">Cancel</button>
+      <button id="edit-send">Send</button>
+    </div>
   </div>
 </div>
 
@@ -141,7 +167,7 @@
 
 <div id="sidebar">
   <header>
-    <strong><svg class="brand-sm" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.4 7.6a2 2 0 0 0 1.3 1.3L23 13l-7.3 2.1a2 2 0 0 0-1.3 1.3L12 24l-2.4-7.6a2 2 0 0 0-1.3-1.3L1 13l7.3-2.1a2 2 0 0 0 1.3-1.3Z"/></svg>AI Server</strong>
+    <strong><svg class="brand-sm" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.4 7.6a2 2 0 0 0 1.3 1.3L23 13l-7.3 2.1a2 2 0 0 0-1.3 1.3L12 24l-2.4-7.6a2 2 0 0 0-1.3-1.3L1 13l7.3-2.1a2 2 0 0 0 1.3-1.3Z"/></svg>Prism</strong>
     <button class="icon" id="new-chat-btn" title="New chat"><svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M12 5v14"/></svg></button>
   </header>
   <div id="conv-list"></div>
@@ -152,14 +178,14 @@
   <div id="messages">
     <div id="empty-state">
       <svg class="brand-logo" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.4 7.6a2 2 0 0 0 1.3 1.3L23 13l-7.3 2.1a2 2 0 0 0-1.3 1.3L12 24l-2.4-7.6a2 2 0 0 0-1.3-1.3L1 13l7.3-2.1a2 2 0 0 0 1.3-1.3Z"/></svg>
-      <h1>AI Server</h1>
+      <h1>Prism</h1>
       <p>Start a new chat or pick one from the sidebar.</p>
     </div>
   </div>
   <div id="composer-wrap">
     <div id="composer-inner">
       <div id="attach-preview"></div>
-      <textarea id="composer" rows="1" placeholder="Message AI Server"></textarea>
+      <textarea id="composer" rows="1" placeholder="Message Prism"></textarea>
       <div id="composer-bar">
         <button class="icon" id="attach-btn" title="Attach file"><svg class="ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></button>
         <button class="icon" id="lib-btn" title="Attach from library"><svg class="ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></button>
@@ -170,6 +196,7 @@
           <input type="checkbox" id="auto-speak"><svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg> auto
         </label>
         <button class="icon" id="mic-btn" title="Voice input"><svg class="ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg></button>
+        <button id="stop-btn" class="hidden" title="Stop generating"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button>
         <button id="send-btn">Send</button>
       </div>
     </div>
@@ -195,6 +222,8 @@ const ICONS = {
   doc: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M16 13H8"/><path d="M16 17H8"/><path d="M10 9H8"/>',
   volume: '<path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>',
   mic: '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/>',
+  pencil: '<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/>',
+  refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
 };
 function svgIcon(name, size = 15) {
   return `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
@@ -319,21 +348,30 @@ function renderMessages(msgs) {
   const wrap = $('messages');
   wrap.innerHTML = '';
   if (!msgs.length) { showEmpty(); return; }
+  let lastAiBubble = null;
   for (const m of msgs) {
     const atts = (m.attachments || []).map(a =>
       (a.mime || '').startsWith('image/')
         ? { img: `${a.url}?token=${encodeURIComponent(state.token)}` }
         : { file: a.filename });
-    addMessageEl(m.role, m.content, '', atts);
+    const { bubble } = addMessageEl(m.role, m.content, '', atts, m.id);
+    if (m.role === 'assistant') lastAiBubble = bubble;
+  }
+  if (lastAiBubble) {
+    const btn = document.createElement('button');
+    btn.className = 'msg-action';
+    btn.innerHTML = svgIcon('refresh', 13) + ' Regenerate';
+    btn.onclick = regenerate;
+    lastAiBubble.appendChild(btn);
   }
   wrap.scrollTop = wrap.scrollHeight;
 }
 
 function showEmpty() {
-  $('messages').innerHTML = `<div id="empty-state"><svg class="brand-logo" viewBox="0 0 24 24" fill="currentColor"><path d="${SPARK_PATH}"/></svg><h1>AI Server</h1><p>Send a message to start chatting.</p></div>`;
+  $('messages').innerHTML = `<div id="empty-state"><svg class="brand-logo" viewBox="0 0 24 24" fill="currentColor"><path d="${SPARK_PATH}"/></svg><h1>Prism</h1><p>Send a message to start chatting.</p></div>`;
 }
 
-function addMessageEl(role, content, idSuffix = '', attachments = []) {
+function addMessageEl(role, content, idSuffix = '', attachments = [], msgId = null) {
   const empty = $('empty-state');
   if (empty) empty.remove();
   const wrap = $('messages');
@@ -371,6 +409,13 @@ function addMessageEl(role, content, idSuffix = '', attachments = []) {
   } else {
     bubble.appendChild(document.createTextNode(content));
   }
+  if (role === 'user' && msgId != null) {
+    const btn = document.createElement('button');
+    btn.className = 'msg-action';
+    btn.innerHTML = svgIcon('pencil', 13) + ' Edit';
+    btn.onclick = () => openEdit(msgId, content);
+    bubble.appendChild(btn);
+  }
   msg.appendChild(avatar);
   msg.appendChild(bubble);
   wrap.appendChild(msg);
@@ -379,28 +424,13 @@ function addMessageEl(role, content, idSuffix = '', attachments = []) {
 }
 
 // ---------- Send + stream ----------
-async function send() {
-  const text = $('composer').value.trim();
-  const attachments = state.pendingAttachments.filter(a => a.id !== null);
-  if (state.pendingAttachments.some(a => a.uploading)) {
-    alert('Still uploading attachments, please wait…');
-    return;
-  }
-  if ((!text && !attachments.length) || state.streaming) return;
-  if (!state.activeId) {
-    const c = await (await api('/conversations', { method: 'POST', body: '{}' })).json();
-    state.activeId = c.id;
-    await loadConversations();
-  }
-  $('composer').value = '';
-  autoResize();
-  clearPendingAttachments();
+function setStreaming(on) {
+  state.streaming = on;
+  $('send-btn').disabled = on;
+  $('stop-btn').classList.toggle('hidden', !on);
+}
 
-  const sentAttachments = attachments.map(a =>
-    (a.mime || '').startsWith('image/') ? { img: a.previewUrl } : { file: a.name });
-  addMessageEl('user', text, '', sentAttachments);
-
-  // Assistant message: avatar + content column (thinking dropdown + bubble)
+function createAiPlaceholder() {
   const empty = $('empty-state');
   if (empty) empty.remove();
   const aiMsg = document.createElement('div');
@@ -412,37 +442,37 @@ async function send() {
   contentCol.style.cssText = 'flex:1;min-width:0;';
   const bubble = document.createElement('div');
   bubble.className = 'bubble';
+  aiMsg.appendChild(avatar);
+  aiMsg.appendChild(contentCol);
+  contentCol.appendChild(bubble);
+  $('messages').appendChild(aiMsg);
+  $('messages').scrollTop = $('messages').scrollHeight;
+  return { aiMsg, contentCol, bubble };
+}
+
+async function streamResponse(url, body, bubble, contentCol, aiMsg, refreshOnDone = false) {
   const shimmer = document.createElement('span');
   shimmer.className = 'shimmer';
   shimmer.textContent = 'Thinking';
   bubble.appendChild(shimmer);
-  contentCol.appendChild(bubble);
-  aiMsg.appendChild(avatar);
-  aiMsg.appendChild(contentCol);
-  $('messages').appendChild(aiMsg);
-  $('messages').scrollTop = $('messages').scrollHeight;
 
   let thinkingDetails = null;
   let thinkingBody = null;
   let gotContent = false;
   let spokenUpTo = 0;
-  state.streaming = true;
-  $('send-btn').disabled = true;
-
-  const body = {
-    conversation_id: state.activeId,
-    message: text,
-    model: $('model-select').value,
-    reasoning_effort: 'low',
-    attachments: attachments.map(a => a.id),
-  };
+  let fullText = '';
+  state.abortCtrl = new AbortController();
+  setStreaming(true);
 
   try {
-    const res = await api('/chat/completions', { method: 'POST', body: JSON.stringify(body) });
+    const res = await api(url, {
+      method: 'POST',
+      body: JSON.stringify(body),
+      signal: state.abortCtrl.signal,
+    });
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let buf = '';
-    let fullText = '';
 
     while (true) {
       const { done, value } = await reader.read();
@@ -493,12 +523,15 @@ async function send() {
             if (rest.trim()) enqueueSpeech(rest);
           }
           await loadConversations(); // refresh title/order
+          if (refreshOnDone) await openConversation(state.activeId);
         }
         $('messages').scrollTop = $('messages').scrollHeight;
       }
     }
   } catch (e) {
-    bubble.textContent = `Error: ${e.message}`;
+    if (e.name !== 'AbortError' && !(state.abortCtrl && state.abortCtrl.signal.aborted)) {
+      bubble.textContent = `Error: ${e.message}`;
+    }
   } finally {
     aiMsg.classList.remove('streaming');
     if (thinkingDetails) {
@@ -507,11 +540,83 @@ async function send() {
     }
     if (shimmer.parentNode) shimmer.remove();
     if (!bubble.textContent.trim() && !thinkingDetails) bubble.textContent = '(empty response)';
-    state.streaming = false;
-    $('send-btn').disabled = false;
+    setStreaming(false);
     $('composer').focus();
   }
+  return fullText;
 }
+
+async function send() {
+  const text = $('composer').value.trim();
+  const attachments = state.pendingAttachments.filter(a => a.id !== null);
+  if (state.pendingAttachments.some(a => a.uploading)) {
+    alert('Still uploading attachments, please wait…');
+    return;
+  }
+  if ((!text && !attachments.length) || state.streaming) return;
+  if (!state.activeId) {
+    const c = await (await api('/conversations', { method: 'POST', body: '{}' })).json();
+    state.activeId = c.id;
+    await loadConversations();
+  }
+  $('composer').value = '';
+  autoResize();
+  clearPendingAttachments();
+
+  const sentAttachments = attachments.map(a =>
+    (a.mime || '').startsWith('image/') ? { img: a.previewUrl } : { file: a.name });
+  addMessageEl('user', text, '', sentAttachments);
+
+  const { bubble, contentCol, aiMsg } = createAiPlaceholder();
+  const body = {
+    conversation_id: state.activeId,
+    message: text,
+    model: $('model-select').value,
+    reasoning_effort: 'low',
+    attachments: attachments.map(a => a.id),
+  };
+  await streamResponse('/chat/completions', body, bubble, contentCol, aiMsg);
+}
+
+// ---------- Edit + regenerate ----------
+let editingMsgId = null;
+
+function openEdit(msgId, content) {
+  editingMsgId = msgId;
+  $('edit-text').value = content;
+  $('edit-overlay').classList.remove('hidden');
+  $('edit-text').focus();
+}
+$('edit-cancel').onclick = () => $('edit-overlay').classList.add('hidden');
+$('edit-overlay').addEventListener('click', (e) => {
+  if (e.target === $('edit-overlay')) $('edit-overlay').classList.add('hidden');
+});
+$('edit-send').onclick = async () => {
+  const t = $('edit-text').value.trim();
+  $('edit-overlay').classList.add('hidden');
+  if (!t || editingMsgId == null || state.streaming || !state.activeId) return;
+  const msgId = editingMsgId;
+  editingMsgId = null;
+  const { bubble, contentCol, aiMsg } = createAiPlaceholder();
+  await streamResponse('/chat/completions', {
+    conversation_id: state.activeId,
+    message: t,
+    model: $('model-select').value,
+    reasoning_effort: 'low',
+    edit_message_id: msgId,
+  }, bubble, contentCol, aiMsg, true);
+};
+
+async function regenerate() {
+  if (state.streaming || !state.activeId) return;
+  const { bubble, contentCol, aiMsg } = createAiPlaceholder();
+  await streamResponse(`/chat/${state.activeId}/regenerate`, {
+    model: $('model-select').value,
+    reasoning_effort: 'low',
+  }, bubble, contentCol, aiMsg, true);
+}
+
+$('stop-btn').onclick = () => { if (state.abortCtrl) state.abortCtrl.abort(); };
 
 // ---------- Attachments ----------
 $('attach-btn').onclick = () => $('file-input').click();

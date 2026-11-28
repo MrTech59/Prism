@@ -1,4 +1,4 @@
-# AI Server
+# Prism
 
 Self-hosted ChatGPT-style backend + web dashboard. FastAPI proxies to [NVIDIA NIM](https://build.nvidia.com) models for chat, vision, and document understanding — with a built-in chat UI, conversation history, and token auth. An Android companion app is planned later and will consume the same API.
 
