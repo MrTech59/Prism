@@ -150,6 +150,10 @@
   .set-section { margin-bottom: 14px; }
   .set-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px; }
   .set-row { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text); cursor: pointer; padding: 6px 0; }
+  .set-tabs { display: flex; gap: 4px; margin-bottom: 14px; }
+  .set-tab { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 13px; padding: 5px 12px; border-radius: 8px; }
+  .set-tab:hover { color: var(--text); background: #2a2a2a; }
+  .set-tab.active { background: #2f2f2f; color: var(--text); font-weight: 600; }
   .set-row input { accent-color: var(--accent); }
   .set-choice { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; cursor: pointer; font-size: 13px; }
   .set-choice:hover { background: #2a2a2a; }
@@ -245,6 +249,13 @@
 <div id="settings-overlay" class="hidden">
   <div id="settings-box">
     <h3>Settings</h3>
+    <div class="set-tabs">
+      <button class="set-tab active" data-page="models">Models</button>
+      <button class="set-tab" data-page="voice">Voice</button>
+      <button class="set-tab" data-page="tools">Tools</button>
+      <button class="set-tab" data-page="general">General</button>
+    </div>
+    <div class="set-page" id="page-models">
     <div class="set-section">
       <div class="set-label">NVIDIA API key</div>
       <div class="key-row">
@@ -265,6 +276,8 @@
       <div class="set-label">Reply model</div>
       <div id="model-radios"></div>
     </div>
+    </div>
+    <div class="set-page hidden" id="page-voice">
     <div class="set-section">
       <div class="set-label">Voice</div>
       <div id="voice-radios"></div>
@@ -283,6 +296,8 @@
       </div>
       <div id="voice-mgmt-status" class="set-hint"></div>
     </div>
+    </div>
+    <div class="set-page hidden" id="page-tools">
     <div class="set-section">
       <div class="set-label">MCP servers</div>
       <div class="set-hint" style="margin-bottom:6px">Lets the model call tools on external MCP servers (stdio commands or HTTP endpoints).</div>
@@ -302,9 +317,12 @@
       </div>
       <div id="mcp-status" class="set-hint"></div>
     </div>
+    </div>
+    <div class="set-page hidden" id="page-general">
     <label class="set-row" title="Read replies aloud automatically">
       <input type="checkbox" id="auto-speak"> Auto-speak replies
     </label>
+    </div>
     <div id="edit-actions">
       <button id="settings-close">Done</button>
     </div>
@@ -1755,6 +1773,14 @@ function queueAgentInput(ev, immediate = false) {
     }
   });
 })();
+
+// ---------- Settings tabs ----------
+document.querySelectorAll('.set-tab').forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll('.set-tab').forEach(b => b.classList.toggle('active', b === btn));
+    document.querySelectorAll('.set-page').forEach(p => p.classList.toggle('hidden', p.id !== 'page-' + btn.dataset.page));
+  };
+});
 
 // ---------- Boot ----------
 async function boot() {
