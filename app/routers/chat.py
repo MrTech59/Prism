@@ -11,6 +11,7 @@ from ..auth import require_auth
 from ..config import get_settings
 from ..db import get_db
 from ..services import documents, nim
+from ..settings_store import get_app_setting
 
 router = APIRouter(prefix="/chat", tags=["chat"], dependencies=[Depends(require_auth)])
 
@@ -52,16 +53,33 @@ class MessageOut(BaseModel):
     attachments: list[AttachmentMeta] = []
 
 
+def _configured_models() -> tuple[str, str | None]:
+    """(primary, fallback) chat models from app settings or env defaults.
+
+    secondary_model == "" explicitly disables the fallback.
+    """
+    settings = get_settings()
+    primary = get_app_setting("primary_model") or settings.nim_chat_model
+    secondary_raw = get_app_setting("secondary_model")
+    if secondary_raw == "":
+        secondary = None
+    else:
+        secondary = secondary_raw or settings.nim_chat_model_secondary
+    return primary, secondary
+
+
 @router.get("/models")
 def list_chat_models():
     settings = get_settings()
+    primary, secondary = _configured_models()
+    models = [{"id": primary, "role": "primary"}]
+    if secondary and secondary != primary:
+        models.append({"id": secondary, "role": "secondary"})
     return {
-        "default": settings.nim_chat_model,
+        "default": primary,
+        "secondary": secondary,
         "vision": settings.nim_vision_model,
-        "models": [
-            {"id": settings.nim_chat_model, "role": "primary"},
-            {"id": settings.nim_chat_model_secondary, "role": "secondary"},
-        ],
+        "models": models,
     }
 
 
@@ -207,26 +225,44 @@ async def _stream_reply(request: ChatRequest, conversation_id: int):
     messages = _get_history(conversation_id, include_images=include_images)
 
     settings = get_settings()
-    model = settings.nim_vision_model if include_images else request.model
+    primary, secondary = _configured_models()
+    if include_images:
+        model = settings.nim_vision_model
+        candidates = [model]
+    else:
+        model = request.model or primary
+        # Fallback: the other configured model, if different
+        alt = secondary if model != secondary else primary
+        candidates = [model] + ([alt] if alt and alt != model else [])
 
     full_response = ""
-    try:
-        async for kind, delta in nim.chat_completion_stream(
-            messages,
-            model=model,
-            temperature=request.temperature,
-            reasoning_effort=request.reasoning_effort,
-        ):
-            if kind == "reasoning":
-                yield f"data: {json.dumps({'reasoning': delta})}\n\n"
-            else:
-                full_response += delta
-                yield f"data: {json.dumps({'delta': delta})}\n\n"
-    except Exception as exc:  # noqa: BLE001 - surface upstream errors to the client
-        yield f"data: {json.dumps({'error': repr(exc)})}\n\n"
-        return
+    used_model = model
+    for idx, candidate in enumerate(candidates):
+        attempt_text = ""
+        emitted = False
+        try:
+            async for kind, delta in nim.chat_completion_stream(
+                messages,
+                model=candidate,
+                temperature=request.temperature,
+                reasoning_effort=request.reasoning_effort,
+            ):
+                emitted = True
+                if kind == "reasoning":
+                    yield f"data: {json.dumps({'reasoning': delta})}\n\n"
+                else:
+                    attempt_text += delta
+                    full_response += delta
+                    yield f"data: {json.dumps({'delta': delta})}\n\n"
+            used_model = candidate
+            break
+        except Exception as exc:  # noqa: BLE001 - surface upstream errors to the client
+            if emitted or idx == len(candidates) - 1:
+                yield f"data: {json.dumps({'error': repr(exc)})}\n\n"
+                return
+            # Nothing emitted yet — silently retry on the fallback model
 
-    _save_message(conversation_id, "assistant", full_response, model=model)
+    _save_message(conversation_id, "assistant", full_response, model=used_model)
     yield f"data: {json.dumps({'done': True, 'conversation_id': conversation_id})}\n\n"
 
 

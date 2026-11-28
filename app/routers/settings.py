@@ -1,0 +1,54 @@
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+
+from ..auth import require_auth
+from ..config import get_settings
+from ..services import nim
+from ..settings_store import get_app_setting, set_app_setting
+
+router = APIRouter(prefix="/settings", tags=["settings"], dependencies=[Depends(require_auth)])
+
+
+class SettingsOut(BaseModel):
+    primary_model: str
+    secondary_model: str | None
+    nim_key_set: bool
+
+
+class SettingsIn(BaseModel):
+    primary_model: str | None = None
+    secondary_model: str | None = None
+    api_key: str | None = None  # empty string clears the custom key
+
+
+@router.get("", response_model=SettingsOut)
+def get_settings_view():
+    settings = get_settings()
+    sec_raw = get_app_setting("secondary_model")
+    secondary = None if sec_raw == "" else (sec_raw or settings.nim_chat_model_secondary)
+    return SettingsOut(
+        primary_model=get_app_setting("primary_model") or settings.nim_chat_model,
+        secondary_model=secondary,
+        nim_key_set=bool(get_app_setting("nim_api_key")),
+    )
+
+
+@router.put("")
+def update_settings(body: SettingsIn):
+    if body.primary_model is not None:
+        set_app_setting("primary_model", body.primary_model.strip())
+    if body.secondary_model is not None:
+        set_app_setting("secondary_model", body.secondary_model.strip())
+    if body.api_key is not None:
+        set_app_setting("nim_api_key", body.api_key.strip())
+    return {"ok": True}
+
+
+@router.get("/models/available")
+async def available_models():
+    """All models the configured NIM key can see."""
+    try:
+        models = await nim.list_models()
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"Failed to list NIM models: {exc}") from exc
+    return {"models": sorted(m["id"] for m in models), "key_source": "custom" if get_app_setting("nim_api_key") else "env"}

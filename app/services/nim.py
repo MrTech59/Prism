@@ -4,14 +4,14 @@ from collections.abc import AsyncIterator
 import httpx
 
 from ..config import get_settings
+from ..settings_store import nim_api_key
 
 NIM_BASE_URL = "https://integrate.api.nvidia.com/v1"
 
 
 def _headers() -> dict[str, str]:
-    settings = get_settings()
     return {
-        "Authorization": f"Bearer {settings.nim_api_key}",
+        "Authorization": f"Bearer {nim_api_key()}",
         "Content-Type": "application/json",
     }
 

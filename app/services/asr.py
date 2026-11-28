@@ -1,6 +1,7 @@
 import httpx
 
 from ..config import get_settings
+from ..settings_store import nim_api_key
 
 
 async def transcribe(audio_bytes: bytes, filename: str, mime: str | None) -> str:
@@ -12,7 +13,7 @@ async def transcribe(audio_bytes: bytes, filename: str, mime: str | None) -> str
     async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=15.0)) as client:
         resp = await client.post(
             settings.nim_asr_url,
-            headers={"Authorization": f"Bearer {settings.nim_api_key}"},
+            headers={"Authorization": f"Bearer {nim_api_key()}"},
             files={"file": (filename, audio_bytes, mime or "audio/wav")},
             data=data,
         )

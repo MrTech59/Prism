@@ -38,6 +38,11 @@ CREATE TABLE IF NOT EXISTS message_attachments (
     attachment_id INTEGER NOT NULL REFERENCES attachments(id) ON DELETE CASCADE,
     PRIMARY KEY (message_id, attachment_id)
 );
+
+CREATE TABLE IF NOT EXISTS app_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 """
 
 

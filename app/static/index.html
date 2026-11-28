@@ -137,6 +137,11 @@
   .set-choice .role { color: var(--muted); font-size: 11px; margin-left: auto; }
   .model-chip { background: #2a2a2a; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 4px 10px; font-size: 12px; cursor: pointer; max-width: 180px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .model-chip:hover { background: #333; }
+  .key-row { display: flex; gap: 8px; }
+  .key-row input { flex: 1; min-width: 0; background: #2a2a2a; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; font-size: 13px; font-family: monospace; }
+  .key-row button { background: var(--accent); color: #000; border: none; border-radius: 8px; padding: 7px 14px; font-weight: 600; cursor: pointer; font-size: 13px; }
+  .set-select { width: 100%; background: #2a2a2a; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; font-size: 13px; }
+  .set-hint { font-size: 11px; color: var(--muted); margin-top: 4px; }
 
   /* Login overlay */
   #login-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); display: flex; align-items: center; justify-content: center; z-index: 10; }
@@ -164,7 +169,23 @@
   <div id="settings-box">
     <h3>Settings</h3>
     <div class="set-section">
-      <div class="set-label">Model</div>
+      <div class="set-label">NVIDIA API key</div>
+      <div class="key-row">
+        <input id="nim-key" type="password" placeholder="nvapi-… (leave empty for server key)" autocomplete="off">
+        <button id="key-save">Save</button>
+      </div>
+      <div id="key-status" class="set-hint"></div>
+    </div>
+    <div class="set-section">
+      <div class="set-label">Primary model</div>
+      <select id="primary-select" class="set-select"></select>
+    </div>
+    <div class="set-section">
+      <div class="set-label">Fallback model</div>
+      <select id="fallback-select" class="set-select"></select>
+    </div>
+    <div class="set-section">
+      <div class="set-label">Reply model</div>
       <div id="model-radios"></div>
     </div>
     <div class="set-section">
@@ -337,7 +358,8 @@ $('token-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('
 async function loadModels() {
   const data = await (await api('/chat/models')).json();
   state.models = data.models;
-  state.model = data.default;
+  const keep = state.model && data.models.some(m => m.id === state.model) ? state.model : data.default;
+  state.model = keep;
   const box = $('model-radios');
   box.innerHTML = '';
   for (const m of data.models) {
@@ -347,7 +369,7 @@ async function loadModels() {
     radio.type = 'radio';
     radio.name = 'model';
     radio.value = m.id;
-    radio.checked = m.id === data.default;
+    radio.checked = m.id === keep;
     radio.onchange = () => { state.model = m.id; updateModelChip(); };
     label.appendChild(radio);
     label.appendChild(document.createTextNode(m.id));
@@ -974,8 +996,7 @@ function autoResize() {
   composer.style.height = Math.min(composer.scrollHeight, 200) + 'px';
 }
 $('send-btn').onclick = send;
-$('model-chip').onclick = () => $('settings-overlay').classList.remove('hidden');
-$('settings-btn').onclick = () => $('settings-overlay').classList.remove('hidden');
+$('settings-btn').onclick = () => { $('settings-overlay').classList.remove('hidden'); loadSettingsPanel(); };
 $('settings-close').onclick = () => $('settings-overlay').classList.add('hidden');
 $('settings-overlay').addEventListener('click', (e) => {
   if (e.target === $('settings-overlay')) $('settings-overlay').classList.add('hidden');
@@ -984,6 +1005,66 @@ $('auto-speak').checked = localStorage.getItem('ai_auto_speak') === '1';
 $('auto-speak').addEventListener('change', (e) => {
   localStorage.setItem('ai_auto_speak', e.target.checked ? '1' : '0');
 });
+
+// ---------- Settings panel (models + API key) ----------
+let availableModels = [];
+
+async function loadSettingsPanel() {
+  try {
+    const s = await (await api('/settings')).json();
+    $('key-status').textContent = s.nim_key_set ? 'Custom API key saved' : 'Using the server .env key';
+    await loadAvailableModels();
+    fillModelSelects(s.primary_model, s.secondary_model);
+  } catch (e) {
+    $('key-status').textContent = `Settings error: ${e.message}`;
+  }
+}
+
+async function loadAvailableModels() {
+  const data = await (await api('/settings/models/available')).json();
+  availableModels = data.models || [];
+  return data;
+}
+
+function fillModelSelects(primary, secondary) {
+  let ids = [...availableModels];
+  if (primary && !ids.includes(primary)) ids.unshift(primary);
+  if (secondary && !ids.includes(secondary)) ids.push(secondary);
+  const opts = ids.map(id => `<option value="${id}">${id}</option>`).join('');
+  $('primary-select').innerHTML = opts;
+  $('primary-select').value = primary;
+  $('fallback-select').innerHTML = '<option value="">None (no fallback)</option>' + opts;
+  $('fallback-select').value = secondary || '';
+}
+
+async function saveModelSelection() {
+  try {
+    await api('/settings', {
+      method: 'PUT',
+      body: JSON.stringify({
+        primary_model: $('primary-select').value,
+        secondary_model: $('fallback-select').value,
+      }),
+    });
+    await loadModels(); // refresh reply-model radios + chip
+  } catch (e) {
+    $('key-status').textContent = `Save failed: ${e.message}`;
+  }
+}
+$('primary-select').addEventListener('change', saveModelSelection);
+$('fallback-select').addEventListener('change', saveModelSelection);
+
+$('key-save').onclick = async () => {
+  const key = $('nim-key').value.trim();
+  try {
+    await api('/settings', { method: 'PUT', body: JSON.stringify({ api_key: key }) });
+    $('nim-key').value = '';
+    await loadSettingsPanel();
+    $('key-status').textContent = key ? 'Custom API key saved — model list refreshed' : 'Reverted to server key';
+  } catch (e) {
+    $('key-status').textContent = `Key save failed: ${e.message}`;
+  }
+};
 
 async function loadVoices() {
   try {
