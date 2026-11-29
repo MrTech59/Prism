@@ -30,8 +30,10 @@ warn() { printf '\033[1;33mWARN:\033[0m %s\n' "$*"; }
 die()  { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 
 # When piped (curl | bash) stdin is the script — read prompts from the
-# terminal instead so they don't eat the rest of the script.
-if [ -r /dev/tty ]; then exec 3</dev/tty; else exec 3<&0; fi
+# terminal instead so they don't eat the rest of the script. Probe by
+# actually opening /dev/tty: -r passes on the device node even when the
+# open fails (e.g. docker run without -t).
+if ( : </dev/tty ) 2>/dev/null; then exec 3</dev/tty; else exec 3<&0; fi
 
 ask() { # ask VAR "prompt" [default]
   local var="$1" prompt="$2" def="${3:-}" reply
