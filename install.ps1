@@ -52,12 +52,18 @@ if (-not (Test-Path 'app\main.py')) { Die "Could not locate Prism sources" }
 $SrcDir = (Get-Location).Path
 
 # ---------- python ----------
-$py = $null
-foreach ($cand in @('py -3', 'python', 'python3')) {
-  try { & $cand --version 2>$null | Out-Null; if ($LASTEXITCODE -eq 0) { $py = $cand; break } } catch {}
+$py = $null   # command + args array, e.g. @('py','-3') or @('python')
+$pyArgs = @()
+foreach ($cand in @(@('py','-3'), @('python'), @('python3'))) {
+  $candArgs = @()
+  if ($cand.Count -gt 1) { $candArgs = @($cand[1..($cand.Count-1)]) }
+  try {
+    & $cand[0] @candArgs --version 2>$null | Out-Null
+    if ($LASTEXITCODE -eq 0) { $py = $cand[0]; $pyArgs = $candArgs; break }
+  } catch {}
 }
 if (-not $py) { Die "Python 3.10+ not found - install from https://python.org (tick 'Add to PATH')" }
-$ver = & $py -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')"
+$ver = & $py @pyArgs -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')"
 $major, $minor = $ver.Split('.') | ForEach-Object { [int]$_ }
 if ($major -lt 3 -or ($major -eq 3 -and $minor -lt 10)) { Die "Python >= 3.10 required (found $ver)" }
 Say "Python $ver found"
@@ -70,7 +76,7 @@ if ($Update) {
 
 # ---------- venv + deps ----------
 Say "Creating virtualenv"
-if (-not (Test-Path 'venv')) { & $py -m venv venv }
+if (-not (Test-Path 'venv')) { & $py @pyArgs -m venv venv }
 $VenvPy = Join-Path $SrcDir 'venv\Scripts\python.exe'
 Say "Installing Python dependencies"
 & $VenvPy -m pip install -q --upgrade pip

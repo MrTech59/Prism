@@ -1,6 +1,6 @@
 # Prism
 
-Self-hosted ChatGPT-style backend + web dashboard. FastAPI proxies to [NVIDIA NIM](https://build.nvidia.com) models for chat, vision, and document understanding — with a built-in chat UI, conversation history, and token auth. An Android companion app is planned later and will consume the same API.
+Self-hosted ChatGPT-style backend + web dashboard. FastAPI proxies to [NVIDIA NIM](https://build.nvidia.com) models for chat, vision, and document understanding — with a built-in chat UI, conversation history, and token auth. Includes an Android companion app (Kotlin/Compose) in `android/`.
 
 ## Features
 
@@ -10,7 +10,15 @@ Self-hosted ChatGPT-style backend + web dashboard. FastAPI proxies to [NVIDIA NI
 - **Markdown rendering** — bold, italic, code, headers, lists, tables, links
 - **Attachments** — images (png/jpg/webp/gif) sent as vision input; text files & PDFs extracted into context (10 MB cap)
 - **Conversations** — persistent history in SQLite, auto-titled, rename/delete supported
-- **Auth** — single bearer token (`API_TOKEN` env var)
+- **Projects** — folder system for grouping conversations in the sidebar
+- **Adaptive memory** — the assistant remembers facts about you (`memory__*` tools), injected into relevant replies; manage in Settings → Memory
+- **Agent tools (MCP)** — connect any MCP server (browser automation, APIs, etc.); tool calls stream into the collapsible Thinking section
+- **Agent view** — live SSE preview of the agent's browser with click/type forwarding and a take-control mode to pause the agent and drive it yourself
+- **Code execution** — `run_code` (Python) and `run_shell` (bash) tools in a persistent `/workspace`, locally or in Docker on a remote host; coding mode toggle in Settings → Advanced
+- **Package tracking** — `track_package` tool across 500+ carriers via lastscanned.com (free tier, optional API key)
+- **Telegram bot** — notifications when agent tasks finish, plus `/status`, `/tasks`, and chat commands; scheduled tasks (daily/interval) push results to Telegram
+- **Voice** — speech-to-text input and Piper TTS read-aloud replies
+- **Auth** — bearer token (`API_TOKEN` env var, changeable in Settings → Advanced)
 - **Dashboard** — single-page chat UI served at `/` (no build step)
 
 ## Models (configured via env)
@@ -30,7 +38,7 @@ Any NIM model ID can be passed per-request via the `model` field.
 **One-liner install** (no clone needed — the script fetches the repo):
 
 ```bash
-# Linux / macOS / WSL (Debian/Ubuntu)
+# Linux (Debian/Ubuntu — also works on Proxmox LXC) / WSL
 curl -fsSL https://raw.githubusercontent.com/MrTech59/Prism/main/install.sh | bash -s -- --service
 
 # Windows (PowerShell)
@@ -130,7 +138,7 @@ sample-files/homebrew-recipes.pdf
 
 ## Roadmap
 
-- [ ] Voice: STT (NIM ASR) + local TTS
+- [x] Voice: STT (NIM ASR) + local TTS
 - [ ] PDF OCR / scanned-document support
-- [ ] Android companion app
+- [x] Android companion app
 - [ ] Multi-user accounts

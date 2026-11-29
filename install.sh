@@ -34,25 +34,24 @@ die()  { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 if [ -r /dev/tty ]; then exec 3</dev/tty; else exec 3<&0; fi
 
 ask() { # ask VAR "prompt" [default]
-  local var="$1" prompt="$2" def="${3:-}"
+  local var="$1" prompt="$2" def="${3:-}" reply
   if [ "$ASSUME_YES" = 1 ]; then
-    eval "$var=\"$def\""; return
+    printf -v "$var" '%s' "$def"; return
   fi
-  local reply
   if [ -n "$def" ]; then
     read -rp "$prompt [$def]: " reply <&3 || true
-    eval "$var=\"${reply:-$def}\""
+    [ -z "$reply" ] && reply="$def"
   else
     read -rp "$prompt: " reply <&3 || true
-    eval "$var=\"$reply\""
   fi
+  printf -v "$var" '%s' "$reply"
 }
 
 ask_secret() { # ask_secret VAR "prompt"
   local var="$1" prompt="$2" reply
-  if [ "$ASSUME_YES" = 1 ]; then eval "$var=\"\""; return; fi
+  if [ "$ASSUME_YES" = 1 ]; then printf -v "$var" '%s' ""; return; fi
   read -rsp "$prompt: " reply <&3 || true; echo
-  eval "$var=\"$reply\""
+  printf -v "$var" '%s' "$reply"
 }
 
 # ---------- locate or clone the repo ----------
