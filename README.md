@@ -39,6 +39,9 @@ random dashboard password if you skip it), downloads the Piper voice model,
 seeds default settings, and optionally installs a `prism` systemd service.
 It prints your dashboard URL + password at the end.
 
+**Windows:** `install.ps1` does the same (venv, deps, `.env` prompts, voice
+model, settings seed) — no service install, it prints the uvicorn command.
+
 **Manual install:**
 
 ```bash
