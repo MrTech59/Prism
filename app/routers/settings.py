@@ -19,6 +19,7 @@ class SettingsOut(BaseModel):
     code_exec_backend: str
     code_exec_image: str
     code_exec_network: str
+    coding_mode: bool
     tracking_api_key_set: bool
 
 
@@ -29,6 +30,7 @@ class SettingsIn(BaseModel):
     code_exec_backend: str | None = None  # "local" | "docker"
     code_exec_image: str | None = None
     code_exec_network: str | None = None  # "none" | "bridge"
+    coding_mode: bool | None = None  # enable run_code/run_shell tools
     tracking_api_key: str | None = None  # lastscanned.com key, empty clears
 
 
@@ -44,6 +46,7 @@ def get_settings_view():
         code_exec_backend=get_app_setting("code_exec_backend") or "local",
         code_exec_image=get_app_setting("code_exec_image") or "prism-dev:latest",
         code_exec_network=get_app_setting("code_exec_network") or "none",
+        coding_mode=get_app_setting("coding_mode") == "1",
         tracking_api_key_set=bool(get_app_setting("tracking_api_key")),
     )
 
@@ -68,6 +71,8 @@ def update_settings(body: SettingsIn):
         if net not in ("none", "bridge"):
             raise HTTPException(status_code=400, detail="code_exec_network must be 'none' or 'bridge'")
         set_app_setting("code_exec_network", net)
+    if body.coding_mode is not None:
+        set_app_setting("coding_mode", "1" if body.coding_mode else "0")
     if body.tracking_api_key is not None:
         set_app_setting("tracking_api_key", body.tracking_api_key.strip())
     return {"ok": True}

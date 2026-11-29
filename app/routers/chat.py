@@ -250,7 +250,9 @@ async def _stream_reply(request: ChatRequest, conversation_id: int):
             mcp_tools = await mcp_manager.openai_tools()
         except Exception as exc:  # noqa: BLE001
             log.warning("Failed to load MCP tools: %s", exc)
-        mcp_tools = mcp_tools + memory.TOOL_DEFS + codeexec.TOOL_DEFS + tracking.TOOL_DEFS
+        mcp_tools = mcp_tools + memory.TOOL_DEFS + tracking.TOOL_DEFS
+        if get_app_setting("coding_mode") == "1":
+            mcp_tools = mcp_tools + codeexec.TOOL_DEFS
 
     full_response = ""
     used_model = model

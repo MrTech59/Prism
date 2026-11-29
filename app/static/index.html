@@ -375,6 +375,10 @@
       <input id="codeexec-image" class="set-select" list="codeexec-images" placeholder="Docker image (e.g. prism-dev:latest)" style="margin-top:4px">
       <datalist id="codeexec-images"></datalist>
       <div class="set-hint" style="margin-top:2px">Files persist in /workspace on the docker host. Network on enables pip/npm/git clone.</div>
+      <label style="display:flex;align-items:center;gap:8px;margin-top:8px;cursor:pointer">
+        <input type="checkbox" id="coding-mode">
+        <span>Coding mode — enable run_code / run_shell tools</span>
+      </label>
       <button id="codeexec-save" style="margin-top:6px">Save</button>
       <div id="codeexec-status" class="set-hint"></div>
     </div>
@@ -1447,6 +1451,7 @@ async function loadSettingsPanel() {
     $('codeexec-backend').value = s.code_exec_backend || 'local';
     $('codeexec-image').value = s.code_exec_image || '';
     $('codeexec-network').value = s.code_exec_network || 'none';
+    $('coding-mode').checked = !!s.coding_mode;
     if (s.code_exec_backend === 'docker') loadDockerImages();
     loadMcpPanel();
     loadSchedulePanel();
@@ -1624,6 +1629,7 @@ $('codeexec-save').onclick = async () => {
         code_exec_backend: $('codeexec-backend').value,
         code_exec_image: $('codeexec-image').value.trim(),
         code_exec_network: $('codeexec-network').value,
+        coding_mode: $('coding-mode').checked,
       }),
     });
     if (!res.ok) { const d = await res.json().catch(() => ({})); $('codeexec-status').textContent = d.detail || 'Save failed'; return; }
