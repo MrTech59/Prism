@@ -29,6 +29,10 @@ say()  { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33mWARN:\033[0m %s\n' "$*"; }
 die()  { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 
+# When piped (curl | bash) stdin is the script — read prompts from the
+# terminal instead so they don't eat the rest of the script.
+if [ -r /dev/tty ]; then exec 3</dev/tty; else exec 3<&0; fi
+
 ask() { # ask VAR "prompt" [default]
   local var="$1" prompt="$2" def="${3:-}"
   if [ "$ASSUME_YES" = 1 ]; then
@@ -36,10 +40,10 @@ ask() { # ask VAR "prompt" [default]
   fi
   local reply
   if [ -n "$def" ]; then
-    read -rp "$prompt [$def]: " reply || true
+    read -rp "$prompt [$def]: " reply <&3 || true
     eval "$var=\"${reply:-$def}\""
   else
-    read -rp "$prompt: " reply || true
+    read -rp "$prompt: " reply <&3 || true
     eval "$var=\"$reply\""
   fi
 }
@@ -47,7 +51,7 @@ ask() { # ask VAR "prompt" [default]
 ask_secret() { # ask_secret VAR "prompt"
   local var="$1" prompt="$2" reply
   if [ "$ASSUME_YES" = 1 ]; then eval "$var=\"\""; return; fi
-  read -rsp "$prompt: " reply || true; echo
+  read -rsp "$prompt: " reply <&3 || true; echo
   eval "$var=\"$reply\""
 }
 
@@ -57,7 +61,11 @@ if [ -f "app/main.py" ] && [ -f "requirements.txt" ]; then
 elif [ -n "$INSTALL_DIR" ] && [ -f "$INSTALL_DIR/app/main.py" ]; then
   SRC_DIR="$INSTALL_DIR"
 else
-  INSTALL_DIR="${INSTALL_DIR:-/opt/prism}"
+  # piped installs (curl | bash) land here — default to /opt/prism for
+  # root, ~/prism otherwise
+  if [ -z "$INSTALL_DIR" ]; then
+    if [ "$(id -u)" = "0" ]; then INSTALL_DIR="/opt/prism"; else INSTALL_DIR="$HOME/prism"; fi
+  fi
   if [ -d "$INSTALL_DIR/.git" ]; then
     SRC_DIR="$INSTALL_DIR"
   else
@@ -68,14 +76,16 @@ else
 fi
 
 # ---------- dependencies ----------
-if [ "$(id -u)" != "0" ]; then
-  die "Run as root (or with sudo) — needed for venv/systemd."
-fi
-
 say "Checking dependencies"
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq
-apt-get install -y -qq python3 python3-venv python3-pip git curl ca-certificates >/dev/null
+if [ "$(id -u)" = "0" ]; then
+  apt-get update -qq
+  apt-get install -y -qq python3 python3-venv python3-pip git curl ca-certificates >/dev/null
+elif ! command -v git >/dev/null || ! python3 -c 'import venv' 2>/dev/null; then
+  warn "Not root — skipping apt installs. Install python3-venv/git/curl yourself if missing."
+fi
+command -v python3 >/dev/null || die "python3 not found"
+command -v git >/dev/null || die "git not found"
 PYVER="$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')"
 [ "${PYVER%%.*}" -ge 3 ] && [ "${PYVER#*.}" -ge 10 ] || die "Python >= 3.10 required (found $PYVER)"
 
@@ -159,6 +169,7 @@ PY
 
 # ---------- systemd ----------
 if [ "$USE_SERVICE" = 1 ]; then
+  [ "$(id -u)" = "0" ] || die "--service needs root"
   say "Installing systemd service"
   sed -e "s|WorkingDirectory=/opt/ai-server|WorkingDirectory=$SRC_DIR|" \
       -e "s|EnvironmentFile=/opt/ai-server/.env|EnvironmentFile=$ENV_FILE|" \

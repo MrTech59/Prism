@@ -30,8 +30,25 @@ function Ask-Secret($prompt) {
     [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec))
 }
 
-# ---------- locate repo ----------
-if (-not (Test-Path 'app\main.py')) { Die "Run this from inside the Prism repo (or clone it first)" }
+# ---------- locate repo (supports irm | iex piping) ----------
+if (-not (Test-Path 'app\main.py')) {
+  $Dest = Join-Path $env:USERPROFILE 'Prism'
+  if (Get-Command git -ErrorAction SilentlyContinue) {
+    Say "Cloning Prism into $Dest"
+    git clone $RepoUrl $Dest
+  } else {
+    Say "Downloading Prism to $Dest"
+    New-Item -ItemType Directory -Force $Dest | Out-Null
+    $zip = Join-Path $env:TEMP 'prism.zip'
+    Invoke-WebRequest "$RepoUrl/archive/refs/heads/main.zip" -OutFile $zip
+    Expand-Archive $zip -DestinationPath $Dest -Force
+    $inner = Get-ChildItem $Dest -Directory | Select-Object -First 1
+    Get-ChildItem $inner.FullName | Move-Item -Destination $Dest -Force
+    Remove-Item $zip -Force
+  }
+  Set-Location $Dest
+}
+if (-not (Test-Path 'app\main.py')) { Die "Could not locate Prism sources" }
 $SrcDir = (Get-Location).Path
 
 # ---------- python ----------

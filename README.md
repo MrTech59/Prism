@@ -27,6 +27,18 @@ Any NIM model ID can be passed per-request via the `model` field.
 
 **One-command install** (Debian/Ubuntu, incl. Proxmox LXC — run as root):
 
+**One-liner install** (no clone needed — the script fetches the repo):
+
+```bash
+# Linux / macOS / WSL (Debian/Ubuntu)
+curl -fsSL https://raw.githubusercontent.com/MrTech59/Prism/main/install.sh | bash -s -- --service
+
+# Windows (PowerShell)
+irm https://raw.githubusercontent.com/MrTech59/Prism/main/install.ps1 | iex
+```
+
+Or clone and run it:
+
 ```bash
 git clone https://github.com/MrTech59/Prism.git && cd Prism
 ./install.sh --service        # interactive: prompts for NIM key, password, Telegram
