@@ -264,6 +264,7 @@
       <button class="set-tab" data-page="tools">Tools</button>
       <button class="set-tab" data-page="memory">Memory</button>
       <button class="set-tab" data-page="general">General</button>
+      <button class="set-tab" data-page="advanced">Advanced</button>
     </div>
     <div class="set-page" id="page-models">
     <div class="set-section">
@@ -359,9 +360,11 @@
       </div>
       <div id="sched-status" class="set-hint"></div>
     </div>
-    <div class="set-section" style="margin-top:16px">
+    </div>
+    <div class="set-page hidden" id="page-advanced">
+    <div class="set-section">
       <div class="set-label">Code execution</div>
-      <div class="set-hint" style="margin-bottom:6px">Where the run_code tool executes Python.</div>
+      <div class="set-hint" style="margin-bottom:6px">Where run_code (Python) and run_shell (bash) execute.</div>
       <div class="set-row" style="gap:6px">
         <select id="codeexec-backend" class="set-select" style="flex:1">
           <option value="local">Local shell (this server)</option>
