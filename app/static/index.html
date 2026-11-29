@@ -394,6 +394,7 @@
     </div>
     </div>
     <div id="edit-actions">
+      <button id="settings-save-all" style="background:#2a4a3a;color:#d8f0e4">Save all</button>
       <button id="settings-close">Done</button>
     </div>
   </div>
@@ -1434,6 +1435,39 @@ function autoResize() {
 $('send-btn').onclick = send;
 $('settings-btn').onclick = () => { $('settings-overlay').classList.remove('hidden'); loadSettingsPanel(); };
 $('settings-close').onclick = () => $('settings-overlay').classList.add('hidden');
+
+$('settings-save-all').onclick = async () => {
+  const btn = $('settings-save-all');
+  btn.disabled = true;
+  btn.textContent = 'Saving…';
+  try {
+    const body = {
+      code_exec_backend: $('codeexec-backend').value,
+      code_exec_image: $('codeexec-image').value.trim(),
+      code_exec_network: $('codeexec-network').value,
+      coding_mode: $('coding-mode').checked,
+    };
+    if ($('primary-select').value) body.primary_model = $('primary-select').value;
+    if ($('fallback-select').options.length) body.secondary_model = $('fallback-select').value; // '' clears fallback
+    // only send secrets when the field is non-empty — empty means "unchanged"
+    if ($('nim-key').value.trim()) body.api_key = $('nim-key').value.trim();
+    if ($('tracking-key').value.trim()) body.tracking_api_key = $('tracking-key').value.trim();
+    const res = await api('/settings', { method: 'PUT', body: JSON.stringify(body) });
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      alert(d.detail || 'Save failed');
+    } else {
+      $('nim-key').value = '';
+      $('tracking-key').value = '';
+      btn.textContent = 'Saved ✓';
+      setTimeout(() => { btn.textContent = 'Save all'; btn.disabled = false; }, 1500);
+    }
+  } catch (e) {
+    alert(`Save failed: ${e.message}`);
+    btn.textContent = 'Save all';
+    btn.disabled = false;
+  }
+};
 $('settings-overlay').addEventListener('click', (e) => {
   if (e.target === $('settings-overlay')) $('settings-overlay').classList.add('hidden');
 });
