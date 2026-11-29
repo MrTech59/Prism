@@ -271,7 +271,6 @@
       <div class="set-label">NVIDIA API key</div>
       <div class="key-row">
         <input id="nim-key" type="password" placeholder="nvapi-… (leave empty for server key)" autocomplete="off">
-        <button id="key-save">Save</button>
       </div>
       <div id="key-status" class="set-hint"></div>
     </div>
@@ -382,15 +381,11 @@
         <input type="checkbox" id="coding-mode">
         <span>Coding mode — enable run_code / run_shell tools</span>
       </label>
-      <button id="codeexec-save" style="margin-top:6px">Save</button>
-      <div id="codeexec-status" class="set-hint"></div>
     </div>
     <div class="set-section" style="margin-top:16px">
       <div class="set-label">Package tracking</div>
       <div class="set-hint" style="margin-bottom:6px">track_package works free without a key (1 lookup/day). Add a lastscanned.com key for 5/day and 551 carriers.</div>
       <input id="tracking-key" class="set-select" type="password" placeholder="lastscanned API key (optional)">
-      <button id="tracking-save" style="margin-top:6px">Save</button>
-      <div id="tracking-status" class="set-hint"></div>
     </div>
     </div>
     <div id="edit-actions">
@@ -1459,6 +1454,7 @@ $('settings-save-all').onclick = async () => {
     } else {
       $('nim-key').value = '';
       $('tracking-key').value = '';
+      if (body.api_key) await loadSettingsPanel(); // refresh key status + model list
       btn.textContent = 'Saved ✓';
       setTimeout(() => { btn.textContent = 'Save all'; btn.disabled = false; }, 1500);
     }
@@ -1657,50 +1653,6 @@ async function loadDockerImages() {
 }
 
 $('codeexec-backend').onchange = () => { if ($('codeexec-backend').value === 'docker') loadDockerImages(); };
-
-$('codeexec-save').onclick = async () => {
-  try {
-    const res = await api('/settings', {
-      method: 'PUT',
-      body: JSON.stringify({
-        code_exec_backend: $('codeexec-backend').value,
-        code_exec_image: $('codeexec-image').value.trim(),
-        code_exec_network: $('codeexec-network').value,
-        coding_mode: $('coding-mode').checked,
-      }),
-    });
-    if (!res.ok) { const d = await res.json().catch(() => ({})); $('codeexec-status').textContent = d.detail || 'Save failed'; return; }
-    $('codeexec-status').textContent = 'Saved';
-  } catch (e) {
-    $('codeexec-status').textContent = `Save failed: ${e.message}`;
-  }
-};
-
-$('tracking-save').onclick = async () => {
-  try {
-    const res = await api('/settings', {
-      method: 'PUT',
-      body: JSON.stringify({ tracking_api_key: $('tracking-key').value.trim() }),
-    });
-    if (!res.ok) { const d = await res.json().catch(() => ({})); $('tracking-status').textContent = d.detail || 'Save failed'; return; }
-    $('tracking-key').value = '';
-    $('tracking-status').textContent = 'Saved';
-  } catch (e) {
-    $('tracking-status').textContent = `Save failed: ${e.message}`;
-  }
-};
-
-$('key-save').onclick = async () => {
-  const key = $('nim-key').value.trim();
-  try {
-    await api('/settings', { method: 'PUT', body: JSON.stringify({ api_key: key }) });
-    $('nim-key').value = '';
-    await loadSettingsPanel();
-    $('key-status').textContent = key ? 'Custom API key saved — model list refreshed' : 'Reverted to server key';
-  } catch (e) {
-    $('key-status').textContent = `Key save failed: ${e.message}`;
-  }
-};
 
 async function loadVoices() {
   try {
