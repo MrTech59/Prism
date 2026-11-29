@@ -367,9 +367,14 @@
           <option value="local">Local shell (this server)</option>
           <option value="docker">Docker container (remote host)</option>
         </select>
+        <select id="codeexec-network" class="set-select" style="width:110px" title="Container network">
+          <option value="none">no network</option>
+          <option value="bridge">network on</option>
+        </select>
       </div>
-      <input id="codeexec-image" class="set-select" list="codeexec-images" placeholder="Docker image (e.g. prism-code:latest)" style="margin-top:4px">
+      <input id="codeexec-image" class="set-select" list="codeexec-images" placeholder="Docker image (e.g. prism-dev:latest)" style="margin-top:4px">
       <datalist id="codeexec-images"></datalist>
+      <div class="set-hint" style="margin-top:2px">Files persist in /workspace on the docker host. Network on enables pip/npm/git clone.</div>
       <button id="codeexec-save" style="margin-top:6px">Save</button>
       <div id="codeexec-status" class="set-hint"></div>
     </div>
@@ -1441,6 +1446,7 @@ async function loadSettingsPanel() {
     fillModelSelects(s.primary_model, s.secondary_model);
     $('codeexec-backend').value = s.code_exec_backend || 'local';
     $('codeexec-image').value = s.code_exec_image || '';
+    $('codeexec-network').value = s.code_exec_network || 'none';
     if (s.code_exec_backend === 'docker') loadDockerImages();
     loadMcpPanel();
     loadSchedulePanel();
@@ -1617,6 +1623,7 @@ $('codeexec-save').onclick = async () => {
       body: JSON.stringify({
         code_exec_backend: $('codeexec-backend').value,
         code_exec_image: $('codeexec-image').value.trim(),
+        code_exec_network: $('codeexec-network').value,
       }),
     });
     if (!res.ok) { const d = await res.json().catch(() => ({})); $('codeexec-status').textContent = d.detail || 'Save failed'; return; }

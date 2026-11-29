@@ -315,6 +315,8 @@ async def _stream_reply(request: ChatRequest, conversation_id: int):
                         result = memory.handle_tool(name, arguments)
                     elif name == "run_code":
                         result = {"ok": True, "content": await codeexec.run_code(str(arguments.get("code", "")))}
+                    elif name == "run_shell":
+                        result = {"ok": True, "content": await codeexec.run_shell(str(arguments.get("command", "")), str(arguments.get("description", "")))}
                     elif name == "track_package":
                         content = await tracking.track_package(str(arguments.get("number", "")))
                         result = {"ok": True, "content": content}

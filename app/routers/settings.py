@@ -18,6 +18,7 @@ class SettingsOut(BaseModel):
     nim_key_set: bool
     code_exec_backend: str
     code_exec_image: str
+    code_exec_network: str
     tracking_api_key_set: bool
 
 
@@ -27,6 +28,7 @@ class SettingsIn(BaseModel):
     api_key: str | None = None  # empty string clears the custom key
     code_exec_backend: str | None = None  # "local" | "docker"
     code_exec_image: str | None = None
+    code_exec_network: str | None = None  # "none" | "bridge"
     tracking_api_key: str | None = None  # lastscanned.com key, empty clears
 
 
@@ -40,7 +42,8 @@ def get_settings_view():
         secondary_model=secondary,
         nim_key_set=bool(get_app_setting("nim_api_key")),
         code_exec_backend=get_app_setting("code_exec_backend") or "local",
-        code_exec_image=get_app_setting("code_exec_image") or "prism-code:latest",
+        code_exec_image=get_app_setting("code_exec_image") or "prism-dev:latest",
+        code_exec_network=get_app_setting("code_exec_network") or "none",
         tracking_api_key_set=bool(get_app_setting("tracking_api_key")),
     )
 
@@ -60,6 +63,11 @@ def update_settings(body: SettingsIn):
         set_app_setting("code_exec_backend", backend)
     if body.code_exec_image is not None:
         set_app_setting("code_exec_image", body.code_exec_image.strip())
+    if body.code_exec_network is not None:
+        net = body.code_exec_network.strip().lower()
+        if net not in ("none", "bridge"):
+            raise HTTPException(status_code=400, detail="code_exec_network must be 'none' or 'bridge'")
+        set_app_setting("code_exec_network", net)
     if body.tracking_api_key is not None:
         set_app_setting("tracking_api_key", body.tracking_api_key.strip())
     return {"ok": True}
