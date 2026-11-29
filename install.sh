@@ -1,0 +1,192 @@
+#!/usr/bin/env bash
+# Prism installer — sets up the AI server on Debian/Ubuntu (incl. LXC).
+#
+# Usage:
+#   git clone https://github.com/MrTech59/Prism.git && cd Prism
+#   ./install.sh                      # interactive setup
+#   ./install.sh --yes                # defaults, no prompts
+#   ./install.sh --dir /opt/prism --service   # custom dir + systemd
+#   ./install.sh --update             # pull latest + reinstall deps
+set -euo pipefail
+
+REPO_URL="https://github.com/MrTech59/Prism.git"
+INSTALL_DIR="${PRISM_DIR:-}"
+ASSUME_YES=0
+USE_SERVICE=0
+UPDATE_ONLY=0
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dir) INSTALL_DIR="$2"; shift 2 ;;
+    --service) USE_SERVICE=1; shift ;;
+    --yes|-y) ASSUME_YES=1; shift ;;
+    --update) UPDATE_ONLY=1; shift ;;
+    *) echo "Unknown option: $1"; exit 1 ;;
+  esac
+done
+
+say()  { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
+warn() { printf '\033[1;33mWARN:\033[0m %s\n' "$*"; }
+die()  { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
+
+ask() { # ask VAR "prompt" [default]
+  local var="$1" prompt="$2" def="${3:-}"
+  if [ "$ASSUME_YES" = 1 ]; then
+    eval "$var=\"$def\""; return
+  fi
+  local reply
+  if [ -n "$def" ]; then
+    read -rp "$prompt [$def]: " reply || true
+    eval "$var=\"${reply:-$def}\""
+  else
+    read -rp "$prompt: " reply || true
+    eval "$var=\"$reply\""
+  fi
+}
+
+ask_secret() { # ask_secret VAR "prompt"
+  local var="$1" prompt="$2" reply
+  if [ "$ASSUME_YES" = 1 ]; then eval "$var=\"\""; return; fi
+  read -rsp "$prompt: " reply || true; echo
+  eval "$var=\"$reply\""
+}
+
+# ---------- locate or clone the repo ----------
+if [ -f "app/main.py" ] && [ -f "requirements.txt" ]; then
+  SRC_DIR="$(pwd)"
+elif [ -n "$INSTALL_DIR" ] && [ -f "$INSTALL_DIR/app/main.py" ]; then
+  SRC_DIR="$INSTALL_DIR"
+else
+  INSTALL_DIR="${INSTALL_DIR:-/opt/prism}"
+  if [ -d "$INSTALL_DIR/.git" ]; then
+    SRC_DIR="$INSTALL_DIR"
+  else
+    say "Cloning Prism into $INSTALL_DIR"
+    git clone "$REPO_URL" "$INSTALL_DIR"
+    SRC_DIR="$INSTALL_DIR"
+  fi
+fi
+
+# ---------- dependencies ----------
+if [ "$(id -u)" != "0" ]; then
+  die "Run as root (or with sudo) — needed for venv/systemd."
+fi
+
+say "Checking dependencies"
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -qq
+apt-get install -y -qq python3 python3-venv python3-pip git curl ca-certificates >/dev/null
+PYVER="$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')"
+[ "${PYVER%%.*}" -ge 3 ] && [ "${PYVER#*.}" -ge 10 ] || die "Python >= 3.10 required (found $PYVER)"
+
+cd "$SRC_DIR"
+
+# ---------- update mode ----------
+if [ "$UPDATE_ONLY" = 1 ]; then
+  say "Updating Prism"
+  git pull --ff-only || warn "git pull failed — continuing with local files"
+fi
+
+# ---------- venv + deps ----------
+say "Creating virtualenv"
+[ -d venv ] || python3 -m venv venv
+say "Installing Python dependencies"
+venv/bin/pip install -q --upgrade pip
+venv/bin/pip install -q -r requirements.txt
+
+# ---------- configuration ----------
+ENV_FILE="$SRC_DIR/.env"
+if [ ! -f "$ENV_FILE" ]; then
+  say "Configuring Prism"
+  echo
+  echo "  Get a free NVIDIA NIM key at https://build.nvidia.com"
+  ask NIM_KEY "NVIDIA API key (nvapi-...)" ""
+  if [ -z "$NIM_KEY" ]; then
+    warn "No NIM key — chat won't work until you add one in Settings or .env"
+  fi
+  ask TOKEN "Dashboard password / API token" "$(head -c 18 /dev/urandom | base64 | tr -dc 'a-zA-Z0-9' | head -c 24)"
+  ask TG_ENABLED "Enable Telegram bot notifications? [y/N]" "n"
+  TG_TOKEN=""; TG_CHAT=""
+  if [ "$TG_ENABLED" = "y" ] || [ "$TG_ENABLED" = "Y" ]; then
+    ask_secret TG_TOKEN "Telegram bot token (from @BotFather)"
+    ask TG_CHAT "Your Telegram chat ID (message @userinfobot)"
+  fi
+
+  cp .env.example "$ENV_FILE"
+  # rewrite the .env with our values
+  python3 - "$ENV_FILE" "$NIM_KEY" "$TOKEN" "$TG_ENABLED" "$TG_TOKEN" "$TG_CHAT" <<'PY'
+import re, sys
+env, nim, token, tg_on, tg_tok, tg_chat = sys.argv[1:7]
+s = open(env).read()
+def setv(text, key, val):
+    return re.sub(rf'^{key}=.*$', f'{key}={val}', text, flags=re.M)
+s = setv(s, 'NIM_API_KEY', nim)
+s = setv(s, 'API_TOKEN', token)
+s = setv(s, 'TELEGRAM_ENABLED', 'true' if tg_on.lower() == 'y' else 'false')
+if tg_tok: s = setv(s, 'TELEGRAM_BOT_TOKEN', tg_tok)
+if tg_chat: s = setv(s, 'TELEGRAM_CHAT_ID', tg_chat)
+open(env, 'w').write(s)
+PY
+  chmod 600 "$ENV_FILE"
+  say "Wrote $ENV_FILE"
+else
+  say ".env already exists — leaving it unchanged (edit it to reconfigure)"
+fi
+
+# ---------- voice model ----------
+if grep -q '^TTS_ENABLED=true' "$ENV_FILE"; then
+  VOICE_DIR="$SRC_DIR/data/voices"
+  VOICE_ONNX="$VOICE_DIR/en_US-lessac-medium.onnx"
+  if [ ! -f "$VOICE_ONNX" ]; then
+    say "Downloading Piper voice model"
+    mkdir -p "$VOICE_DIR"
+    BASE="https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium"
+    curl -fsSL "$BASE/en_US-lessac-medium.onnx" -o "$VOICE_ONNX" \
+      || warn "Voice download failed — TTS will error until the file exists"
+    curl -fsSL "$BASE/en_US-lessac-medium.onnx.json" -o "$VOICE_ONNX.json" || true
+  fi
+fi
+
+# ---------- seed app settings ----------
+say "Seeding default settings"
+venv/bin/python - <<'PY' || warn "settings seed failed (non-fatal)"
+from app.db import init_db
+from app.settings_store import set_app_setting
+init_db()
+set_app_setting("coding_mode", "1")  # exec tools on by default
+print("coding_mode=1")
+PY
+
+# ---------- systemd ----------
+if [ "$USE_SERVICE" = 1 ]; then
+  say "Installing systemd service"
+  sed -e "s|WorkingDirectory=/opt/ai-server|WorkingDirectory=$SRC_DIR|" \
+      -e "s|EnvironmentFile=/opt/ai-server/.env|EnvironmentFile=$ENV_FILE|" \
+      -e "s|/opt/ai-server/venv|$SRC_DIR/venv|" \
+      systemd/ai-server.service > /etc/systemd/system/prism.service
+  systemctl daemon-reload
+  systemctl enable --now prism.service
+  say "Service 'prism' enabled and started"
+else
+  say "To run manually:  cd $SRC_DIR && venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8080"
+  say "Or reinstall with --service for a systemd unit"
+fi
+
+# ---------- summary ----------
+TOKEN_VAL="$(grep '^API_TOKEN=' "$ENV_FILE" | cut -d= -f2-)"
+PORT_VAL="$(grep '^PORT=' "$ENV_FILE" | cut -d= -f2-)"
+PORT_VAL="${PORT_VAL:-8080}"
+HOST_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+cat <<EOF
+
+============================================================
+ Prism is installed!
+
+ Dashboard : http://${HOST_IP:-localhost}:${PORT_VAL}
+ Password  : ${TOKEN_VAL}
+
+ Change the password later in Settings → Advanced → Dashboard access.
+ Logs      : journalctl -u prism -f   (with --service)
+             or see terminal output if running manually
+============================================================
+EOF

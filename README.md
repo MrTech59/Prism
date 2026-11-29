@@ -25,6 +25,22 @@ Any NIM model ID can be passed per-request via the `model` field.
 
 ## Quick start
 
+**One-command install** (Debian/Ubuntu, incl. Proxmox LXC — run as root):
+
+```bash
+git clone https://github.com/MrTech59/Prism.git && cd Prism
+./install.sh --service        # interactive: prompts for NIM key, password, Telegram
+./install.sh --yes --service  # non-interactive defaults
+./install.sh --update         # pull latest + reinstall deps
+```
+
+The installer creates a venv, installs deps, writes `.env` (auto-generates a
+random dashboard password if you skip it), downloads the Piper voice model,
+seeds default settings, and optionally installs a `prism` systemd service.
+It prints your dashboard URL + password at the end.
+
+**Manual install:**
+
 ```bash
 python -m venv venv
 venv\Scripts\pip install -r requirements.txt   # Linux: venv/bin/pip
