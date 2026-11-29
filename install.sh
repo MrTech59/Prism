@@ -70,6 +70,15 @@ else
   if [ -d "$INSTALL_DIR/.git" ]; then
     SRC_DIR="$INSTALL_DIR"
   else
+    # piped installs run before the apt step below — make sure git/curl
+    # exist first (fresh containers/images won't have them)
+    if ! command -v git >/dev/null && [ "$(id -u)" = "0" ]; then
+      say "Installing git/curl for clone"
+      export DEBIAN_FRONTEND=noninteractive
+      apt-get update -qq
+      apt-get install -y -qq git curl ca-certificates >/dev/null
+    fi
+    command -v git >/dev/null || die "git not found — install git and re-run"
     say "Cloning Prism into $INSTALL_DIR"
     git clone "$REPO_URL" "$INSTALL_DIR"
     SRC_DIR="$INSTALL_DIR"
