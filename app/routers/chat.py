@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from ..auth import require_auth
 from ..config import get_settings
 from ..db import get_db
-from ..services import codeexec, documents, mcp_manager, memory, nim
+from ..services import codeexec, documents, mcp_manager, memory, nim, tracking
 from ..settings_store import get_app_setting
 
 import logging
@@ -250,7 +250,7 @@ async def _stream_reply(request: ChatRequest, conversation_id: int):
             mcp_tools = await mcp_manager.openai_tools()
         except Exception as exc:  # noqa: BLE001
             log.warning("Failed to load MCP tools: %s", exc)
-        mcp_tools = mcp_tools + memory.TOOL_DEFS + codeexec.TOOL_DEFS
+        mcp_tools = mcp_tools + memory.TOOL_DEFS + codeexec.TOOL_DEFS + tracking.TOOL_DEFS
 
     full_response = ""
     used_model = model
@@ -315,6 +315,9 @@ async def _stream_reply(request: ChatRequest, conversation_id: int):
                         result = memory.handle_tool(name, arguments)
                     elif name == "run_code":
                         result = {"ok": True, "content": await codeexec.run_code(str(arguments.get("code", "")))}
+                    elif name == "track_package":
+                        content = await tracking.track_package(str(arguments.get("number", "")))
+                        result = {"ok": True, "content": content}
                     else:
                         result = await mcp_manager.call_tool(name, arguments)
                     preview = (result.get("content") or result.get("error") or "")[:200]

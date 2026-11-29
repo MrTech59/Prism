@@ -18,6 +18,7 @@ class SettingsOut(BaseModel):
     nim_key_set: bool
     code_exec_backend: str
     code_exec_image: str
+    tracking_api_key_set: bool
 
 
 class SettingsIn(BaseModel):
@@ -26,6 +27,7 @@ class SettingsIn(BaseModel):
     api_key: str | None = None  # empty string clears the custom key
     code_exec_backend: str | None = None  # "local" | "docker"
     code_exec_image: str | None = None
+    tracking_api_key: str | None = None  # lastscanned.com key, empty clears
 
 
 @router.get("", response_model=SettingsOut)
@@ -39,6 +41,7 @@ def get_settings_view():
         nim_key_set=bool(get_app_setting("nim_api_key")),
         code_exec_backend=get_app_setting("code_exec_backend") or "local",
         code_exec_image=get_app_setting("code_exec_image") or "prism-code:latest",
+        tracking_api_key_set=bool(get_app_setting("tracking_api_key")),
     )
 
 
@@ -57,6 +60,8 @@ def update_settings(body: SettingsIn):
         set_app_setting("code_exec_backend", backend)
     if body.code_exec_image is not None:
         set_app_setting("code_exec_image", body.code_exec_image.strip())
+    if body.tracking_api_key is not None:
+        set_app_setting("tracking_api_key", body.tracking_api_key.strip())
     return {"ok": True}
 
 
