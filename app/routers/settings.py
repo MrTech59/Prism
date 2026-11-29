@@ -20,6 +20,7 @@ class SettingsOut(BaseModel):
     code_exec_image: str
     code_exec_network: str
     coding_mode: bool
+    api_token_set: bool
     tracking_api_key_set: bool
 
 
@@ -32,6 +33,7 @@ class SettingsIn(BaseModel):
     code_exec_network: str | None = None  # "none" | "bridge"
     coding_mode: bool | None = None  # enable run_code/run_shell tools
     tracking_api_key: str | None = None  # lastscanned.com key, empty clears
+    api_token: str | None = None  # dashboard password; empty leaves unchanged
 
 
 @router.get("", response_model=SettingsOut)
@@ -47,6 +49,7 @@ def get_settings_view():
         code_exec_image=get_app_setting("code_exec_image") or "prism-dev:latest",
         code_exec_network=get_app_setting("code_exec_network") or "none",
         coding_mode=get_app_setting("coding_mode") == "1",
+        api_token_set=bool(get_app_setting("api_token")),
         tracking_api_key_set=bool(get_app_setting("tracking_api_key")),
     )
 
@@ -75,6 +78,9 @@ def update_settings(body: SettingsIn):
         set_app_setting("coding_mode", "1" if body.coding_mode else "0")
     if body.tracking_api_key is not None:
         set_app_setting("tracking_api_key", body.tracking_api_key.strip())
+    if body.api_token is not None:
+        # "" clears the override and falls back to the .env API_TOKEN
+        set_app_setting("api_token", body.api_token.strip())
     return {"ok": True}
 
 

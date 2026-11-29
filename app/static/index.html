@@ -387,6 +387,11 @@
       <div class="set-hint" style="margin-bottom:6px">track_package works free without a key (1 lookup/day). Add a lastscanned.com key for 5/day and 551 carriers.</div>
       <input id="tracking-key" class="set-select" type="password" placeholder="lastscanned API key (optional)">
     </div>
+    <div class="set-section" style="margin-top:16px">
+      <div class="set-label">Dashboard access</div>
+      <div class="set-hint" style="margin-bottom:6px" id="auth-token-hint">Password/token required to open the dashboard and API.</div>
+      <input id="auth-token" class="set-select" type="password" placeholder="New password (min 8 chars)">
+    </div>
     </div>
     <div id="edit-actions">
       <button id="settings-save-all" style="background:#2a4a3a;color:#d8f0e4">Save all</button>
@@ -1447,6 +1452,10 @@ $('settings-save-all').onclick = async () => {
     // only send secrets when the field is non-empty — empty means "unchanged"
     if ($('nim-key').value.trim()) body.api_key = $('nim-key').value.trim();
     if ($('tracking-key').value.trim()) body.tracking_api_key = $('tracking-key').value.trim();
+    if ($('auth-token').value.trim()) {
+      if ($('auth-token').value.trim().length < 8) { alert('Password must be at least 8 characters'); btn.textContent = 'Save all'; btn.disabled = false; return; }
+      body.api_token = $('auth-token').value.trim();
+    }
     const res = await api('/settings', { method: 'PUT', body: JSON.stringify(body) });
     if (!res.ok) {
       const d = await res.json().catch(() => ({}));
@@ -1454,7 +1463,16 @@ $('settings-save-all').onclick = async () => {
     } else {
       $('nim-key').value = '';
       $('tracking-key').value = '';
-      if (body.api_key) await loadSettingsPanel(); // refresh key status + model list
+      if (body.api_token) {
+        // adopt the new token immediately so the session stays logged in
+        state.token = body.api_token;
+        localStorage.setItem('ai_token', state.token);
+        $('auth-token').value = '';
+        $('token-input').value = state.token;
+        await loadSettingsPanel();
+      } else if (body.api_key) {
+        await loadSettingsPanel(); // refresh key status + model list
+      }
       btn.textContent = 'Saved ✓';
       setTimeout(() => { btn.textContent = 'Save all'; btn.disabled = false; }, 1500);
     }
@@ -1485,6 +1503,9 @@ async function loadSettingsPanel() {
     $('codeexec-image').value = s.code_exec_image || '';
     $('codeexec-network').value = s.code_exec_network || 'none';
     $('coding-mode').checked = !!s.coding_mode;
+    $('auth-token-hint').textContent = s.api_token_set
+      ? 'Custom password set — overrides the server .env token.'
+      : 'Using the server .env token (changeme). Set a custom password below.';
     if (s.code_exec_backend === 'docker') loadDockerImages();
     loadMcpPanel();
     loadSchedulePanel();
