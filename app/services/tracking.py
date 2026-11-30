@@ -4,6 +4,8 @@ key (app setting `tracking_api_key`) raises the daily limit from
 1 to 5 lookups.
 """
 
+import re
+
 import httpx
 
 from ..settings_store import get_app_setting
@@ -100,9 +102,16 @@ def _carrier_page(number: str) -> str | None:
     """Best-effort carrier detection → direct tracking page URL.
     Carrier sites are bot-walled to plain HTTP, so these are meant for
     the browser tools, not server-side scraping."""
-    n = number.strip().replace(" ", "")
+    n = number.strip().replace(" ", "").upper()
+    # UK carriers first — their formats are distinctive
+    if re.fullmatch(r"[A-Z]{2}\d{9}GB", n) and not n.startswith(("EA", "EB", "EC", "ED", "EE", "CP")):
+        return f"Royal Mail — https://www.royalmail.com/track-your-item#/tracking-results/{n}"
+    if re.fullmatch(r"(JD|JJD)\d{16}", n) or re.fullmatch(r"8YDR\d{9}", n):
+        return f"InPost UK (ex-Yodel) — https://inpost.co.uk/tracking"
     if n.startswith("1Z"):
         return f"UPS — https://www.ups.com/track?tracknum={n}&loc=en_US"
+    if re.fullmatch(r"[A-Z0-9]{16}", n) and n[0].isalpha():
+        return f"Evri (guessed) — https://www.evri.com/track/parcel/{n}"
     if n.isdigit():
         if len(n) == 10:
             return f"DHL Express (guessed) — https://www.dhl.com/en/express/tracking.html?AWB={n}"
