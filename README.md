@@ -51,7 +51,7 @@ Or clone and run it:
 git clone https://github.com/MrTech59/Prism.git && cd Prism
 ./install.sh --service        # interactive: prompts for NIM key, password, Telegram
 ./install.sh --yes --service  # non-interactive defaults
-./install.sh --update         # pull latest + reinstall deps
+./install.sh --update         # backup .env + database, pull latest + reinstall deps
 ```
 
 The installer creates a venv, installs deps, writes `.env` (auto-generates a

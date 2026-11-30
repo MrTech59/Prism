@@ -6,7 +6,7 @@
 #   ./install.sh                      # interactive setup
 #   ./install.sh --yes                # defaults, no prompts
 #   ./install.sh --dir /opt/prism --service   # custom dir + systemd
-#   ./install.sh --update             # pull latest + reinstall deps
+#   ./install.sh --update             # backup config, pull latest + reinstall deps
 set -euo pipefail
 
 REPO_URL="https://github.com/MrTech59/Prism.git"
@@ -102,8 +102,20 @@ PYVER="$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_i
 cd "$SRC_DIR"
 
 # ---------- update mode ----------
+backup_config() {
+  # snapshot .env + sqlite DBs (chats, memory, settings) before touching anything
+  local ts bdir
+  ts="$(date +%Y%m%d-%H%M%S)"
+  bdir="$SRC_DIR/backups/$ts"
+  mkdir -p "$bdir"
+  [ -f "$SRC_DIR/.env" ] && cp -a "$SRC_DIR/.env" "$bdir/.env"
+  find "$SRC_DIR/data" -maxdepth 1 -name '*.db' -exec cp -a {} "$bdir/" \; 2>/dev/null || true
+  say "Config backed up to $bdir"
+}
+
 if [ "$UPDATE_ONLY" = 1 ]; then
   say "Updating Prism"
+  backup_config
   git pull --ff-only || warn "git pull failed — continuing with local files"
 fi
 
