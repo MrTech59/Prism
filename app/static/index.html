@@ -23,8 +23,10 @@
   .conv:hover { background: #2a2a2a; }
   .conv.active { background: #333; }
   .conv-assign { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); display: none; background: none; border: none; color: var(--muted); cursor: pointer; font-size: 12px; padding: 2px 4px; }
-  .conv:hover .conv-assign { display: block; }
+  .conv-del { position: absolute; right: 26px; top: 50%; transform: translateY(-50%); display: none; background: none; border: none; color: var(--muted); cursor: pointer; font-size: 12px; padding: 2px 4px; }
+  .conv:hover .conv-assign, .conv:hover .conv-del { display: block; }
   .conv-assign:hover { color: var(--text); }
+  .conv-del:hover { color: #c0392b; }
   .proj-header { padding: 10px 10px 4px; font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; display: flex; align-items: center; gap: 6px; }
   .proj-header .proj-del { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 11px; padding: 0 4px; }
   .proj-header .proj-del:hover { color: #c0392b; }
@@ -607,7 +609,7 @@ function renderConvList() {
   const convDiv = (c) => {
     const div = document.createElement('div');
     div.className = 'conv' + (c.id === state.activeId ? ' active' : '');
-    div.innerHTML = `<span style="padding-right:18px;display:block;overflow:hidden;text-overflow:ellipsis">${c.title}</span>`;
+    div.innerHTML = `<span style="padding-right:46px;display:block;overflow:hidden;text-overflow:ellipsis">${c.title}</span>`;
     div.onclick = () => openConversation(c.id);
     const btn = document.createElement('button');
     btn.className = 'conv-assign';
@@ -615,6 +617,18 @@ function renderConvList() {
     btn.title = 'Move to project';
     btn.onclick = (e) => { e.stopPropagation(); showAssignMenu(e.clientX, e.clientY, c.id); };
     div.appendChild(btn);
+    const del = document.createElement('button');
+    del.className = 'conv-del';
+    del.textContent = '✕';
+    del.title = 'Delete chat';
+    del.onclick = async (e) => {
+      e.stopPropagation();
+      if (!confirm(`Delete "${c.title}"? This cannot be undone.`)) return;
+      await api(`/conversations/${c.id}`, { method: 'DELETE' });
+      if (c.id === state.activeId) { state.activeId = null; showEmpty(); }
+      loadConversations();
+    };
+    div.appendChild(del);
     return div;
   };
   const byProject = {};
