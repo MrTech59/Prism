@@ -70,6 +70,13 @@ Say "Python $ver found"
 
 if ($Update) {
   Say "Updating Prism"
+  # back up config before pulling (.env + sqlite DBs: chats, memory, settings)
+  $ts = Get-Date -Format 'yyyyMMdd-HHmmss'
+  $bdir = Join-Path $SrcDir "backups\$ts"
+  New-Item -ItemType Directory -Force -Path $bdir | Out-Null
+  if (Test-Path (Join-Path $SrcDir '.env')) { Copy-Item (Join-Path $SrcDir '.env') $bdir }
+  Get-ChildItem (Join-Path $SrcDir 'data') -Filter '*.db' -ErrorAction SilentlyContinue | Copy-Item -Destination $bdir
+  Say "Config backed up to $bdir"
   git pull --ff-only 2>$null
   if ($LASTEXITCODE -ne 0) { Warn 'git pull failed - continuing with local files' }
 }
