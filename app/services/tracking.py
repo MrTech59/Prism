@@ -96,6 +96,33 @@ def _fmt_generic(d: dict) -> str:
     return "\n".join(lines)
 
 
+def _carrier_page(number: str) -> str | None:
+    """Best-effort carrier detection → direct tracking page URL.
+    Carrier sites are bot-walled to plain HTTP, so these are meant for
+    the browser tools, not server-side scraping."""
+    n = number.strip().replace(" ", "")
+    if n.startswith("1Z"):
+        return f"UPS — https://www.ups.com/track?tracknum={n}&loc=en_US"
+    if n.isdigit():
+        if len(n) == 10:
+            return f"DHL Express (guessed) — https://www.dhl.com/en/express/tracking.html?AWB={n}"
+        if n.startswith("96") and len(n) in (12, 14, 15, 20, 22):
+            return f"FedEx — https://www.fedex.com/fedextrack/?trknbr={n}"
+        if n.startswith("9") and len(n) in (20, 22, 26, 30, 34):
+            return f"USPS (guessed) — https://tools.usps.com/go/TrackConfirmAction?tLabels={n}"
+        if len(n) in (12, 14, 15):
+            return f"FedEx (guessed) — https://www.fedex.com/fedextrack/?trknbr={n}"
+    return None
+
+
+def _with_hint(text: str, number: str) -> str:
+    page = _carrier_page(number)
+    if page:
+        text += (f"\n\nCarrier site: {page}\n(CARRIER SITES BLOCK PLAIN HTTP — if you need "
+                 "live/fresher data or the API had none, open this URL with the browser tools.)")
+    return text
+
+
 async def track_package(number: str) -> str:
     number = number.strip().replace(" ", "")
     if not number:
@@ -104,22 +131,24 @@ async def track_package(number: str) -> str:
     try:
         d = await _lastscanned(number)
         if d and "error" not in d:
-            return _fmt_lastscanned(d)
+            return _with_hint(_fmt_lastscanned(d), number)
         ls_error = d.get("error") if d else None
     except Exception:  # noqa: BLE001 - fall through to package.place
         pass
     try:
         d = await _packageplace(number)
         if d:
-            return _fmt_generic(d)
+            return _with_hint(_fmt_generic(d), number)
     except Exception:  # noqa: BLE001
         pass
     if ls_error == "rate_limited":
-        return _fmt_lastscanned({"error": "rate_limited"})
+        return _with_hint(_fmt_lastscanned({"error": "rate_limited"}), number)
     if ls_error == "not_found":
-        return _fmt_lastscanned({"error": "not_found"})
-    return ("No tracking data found for that number on either provider. "
-            "The package may not be registered yet, or the carrier doesn't share tracking data.")
+        return _with_hint(_fmt_lastscanned({"error": "not_found"}), number)
+    return _with_hint(
+        "No tracking data found for that number on either provider. "
+        "The package may not be registered yet, or the carrier doesn't share tracking data.",
+        number)
 
 
 TOOL_DEFS = [
@@ -127,7 +156,7 @@ TOOL_DEFS = [
         "type": "function",
         "function": {
             "name": "track_package",
-            "description": "Track a package/shipment by tracking number. Returns carrier, current status, and recent scan events. Works with 500+ carriers.",
+            "description": "Track a package/shipment by tracking number. Returns carrier, current status, and recent scan events. Works with 500+ carriers. Also returns the carrier's direct tracking-page URL — if the API has no data or looks stale, open that URL with the browser tools (carrier sites block plain HTTP).",
             "parameters": {
                 "type": "object",
                 "properties": {
