@@ -17,7 +17,7 @@ import hmac
 import json
 import logging
 import secrets as _secrets
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import httpx
 
