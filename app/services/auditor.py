@@ -118,11 +118,11 @@ def public_repo_view(repo: dict) -> dict:
     with get_db() as conn:
         counts = {row["severity"]: row["c"] for row in conn.execute(
             "SELECT severity, COUNT(*) c FROM audit_findings "
-            "WHERE repo_id = ? AND status = 'open' GROUP BY severity", (repo_id,)
+            "WHERE repo_id = ? AND status = 'open' GROUP BY severity", (repo["id"],)
         ).fetchall()}
         last_job = conn.execute(
             "SELECT id, status, finished_at, duration_s, new_findings, fixed_findings "
-            "FROM audit_jobs WHERE repo_id = ? ORDER BY id DESC LIMIT 1", (repo_id,)
+            "FROM audit_jobs WHERE repo_id = ? ORDER BY id DESC LIMIT 1", (repo["id"],)
         ).fetchone()
     r["open_findings"] = counts
     r["last_job"] = dict(last_job) if last_job else None
