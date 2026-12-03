@@ -239,7 +239,8 @@ async def run_job(job: dict) -> None:
     audit_store.set_job_status(job["id"], "running", started_at=_now())
     audit_store.update_repo(repo["id"], {"status": "scanning", "status_detail": None})
     try:
-        # 1. fetch + checkout the audited commit
+        # 1. clone-once + fetch, then checkout the audited commit
+        await audit_git.ensure_clone(repo)
         await audit_git.checkout(repo, job["commit_sha"])
 
         # 2. scanners
