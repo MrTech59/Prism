@@ -1,0 +1,192 @@
+# Semgrep rules for the Prism security auditor.
+# Offline rule pack — runs with --network none, no registry access.
+# Patterns are heuristic (not full taint mode); the AI triage stage
+# downgrades false positives.
+rules:
+  - id: prism-python-eval-exec
+    languages: [python]
+    severity: ERROR
+    message: Dynamic code execution via eval/exec can lead to remote code execution if input is attacker-controlled.
+    metadata:
+      cwe: CWE-95
+    patterns:
+      - pattern-either:
+          - pattern: eval(...)
+          - pattern: exec(...)
+
+  - id: prism-python-shell-injection
+    languages: [python]
+    severity: ERROR
+    message: Shell command built with string formatting/interpolation is vulnerable to command injection.
+    metadata:
+      cwe: CWE-78
+    patterns:
+      - pattern-either:
+          - pattern: os.system(f"...")
+          - pattern: os.system("..." % ...)
+          - pattern: os.system("..." + ...)
+          - pattern: subprocess.call(f"...", shell=True)
+          - pattern: subprocess.Popen(f"...", shell=True)
+          - pattern: subprocess.run(f"...", shell=True)
+
+  - id: prism-python-sql-injection
+    languages: [python]
+    severity: ERROR
+    message: SQL query built with string formatting may allow SQL injection.
+    metadata:
+      cwe: CWE-89
+    patterns:
+      - pattern-either:
+          - pattern: cursor.execute(f"...")
+          - pattern: cursor.execute("..." % ...)
+          - pattern: cursor.execute("..." + ...)
+          - pattern: $DB.execute(f"...")
+
+  - id: prism-python-unsafe-deserialization
+    languages: [python]
+    severity: ERROR
+    message: Unsafe deserialization (pickle/marshal/shelve/yaml.load) can execute arbitrary code.
+    metadata:
+      cwe: CWE-502
+    patterns:
+      - pattern-either:
+          - pattern: pickle.loads(...)
+          - pattern: pickle.load(...)
+          - pattern: marshal.loads(...)
+          - pattern: yaml.load(...)
+          - pattern: shelve.open(...)
+
+  - id: prism-python-path-traversal
+    languages: [python]
+    severity: WARNING
+    message: File path built from external input may allow path traversal.
+    metadata:
+      cwe: CWE-22
+    patterns:
+      - pattern-either:
+          - pattern: open(os.path.join(..., $X), ...)
+          - pattern: open(f"...{$X}...", ...)
+
+  - id: prism-python-ssrf
+    languages: [python]
+    severity: WARNING
+    message: Outbound HTTP request to a variable URL may be SSRF if the URL is attacker-controlled.
+    metadata:
+      cwe: CWE-918
+    patterns:
+      - pattern-either:
+          - pattern: requests.get($URL, ...)
+          - pattern: requests.post($URL, ...)
+          - pattern: httpx.get($URL, ...)
+          - pattern: urllib.request.urlopen($URL)
+
+  - id: prism-python-weak-crypto
+    languages: [python]
+    severity: WARNING
+    message: Weak hash/cipher (MD5, SHA1, DES) should not be used for security purposes.
+    metadata:
+      cwe: CWE-327
+    patterns:
+      - pattern-either:
+          - pattern: hashlib.md5(...)
+          - pattern: hashlib.sha1(...)
+          - pattern: Crypto.Cipher.DES(...)
+
+  - id: prism-python-insecure-random
+    languages: [python]
+    severity: WARNING
+    message: random module used for security-sensitive values; use secrets instead.
+    metadata:
+      cwe: CWE-338
+    patterns:
+      - pattern-either:
+          - pattern: random.random()
+          - pattern: random.randint(...)
+          - pattern: random.choice(...)
+
+  - id: prism-python-hardcoded-secret
+    languages: [python]
+    severity: ERROR
+    message: Possible hardcoded credential or API key.
+    metadata:
+      cwe: CWE-798
+    patterns:
+      - pattern-either:
+          - pattern-regex: '(?i)(password|passwd|secret|api[_-]?key|token)\s*=\s*["''][^"'']{8,}["'']'
+
+  - id: prism-js-eval
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Dynamic code execution via eval/new Function.
+    metadata:
+      cwe: CWE-95
+    patterns:
+      - pattern-either:
+          - pattern: eval(...)
+          - pattern: new Function(...)
+
+  - id: prism-js-command-injection
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Shell command executed with child_process and interpolated input.
+    metadata:
+      cwe: CWE-78
+    patterns:
+      - pattern-either:
+          - pattern: child_process.exec(`...${...}...`)
+          - pattern: child_process.exec("..." + ...)
+          - pattern: execSync(`...${...}...`)
+
+  - id: prism-js-sql-injection
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: SQL query built with template interpolation may allow SQL injection.
+    metadata:
+      cwe: CWE-89
+    patterns:
+      - pattern-either:
+          - pattern: $DB.query(`...${...}...`)
+          - pattern: $DB.execute(`...${...}...`)
+
+  - id: prism-js-ssrf
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Fetch/axios request to a variable URL may be SSRF.
+    metadata:
+      cwe: CWE-918
+    patterns:
+      - pattern-either:
+          - pattern: fetch($URL)
+          - pattern: axios.get($URL)
+          - pattern: axios.post($URL, ...)
+
+  - id: prism-go-command-injection
+    languages: [go]
+    severity: ERROR
+    message: Shell command with variable arguments may allow command injection.
+    metadata:
+      cwe: CWE-78
+    patterns:
+      - pattern-either:
+          - pattern: exec.Command("sh", "-c", $X)
+          - pattern: exec.CommandContext(..., "sh", "-c", $X)
+
+  - id: prism-java-runtime-exec
+    languages: [java]
+    severity: ERROR
+    message: Runtime.exec with variable input may allow command injection.
+    metadata:
+      cwe: CWE-78
+    patterns:
+      - pattern: Runtime.getRuntime().exec(...)
+
+  - id: prism-ruby-eval
+    languages: [ruby]
+    severity: ERROR
+    message: eval/public_send on external input can lead to code execution.
+    metadata:
+      cwe: CWE-95
+    patterns:
+      - pattern-either:
+          - pattern: eval(...)
+          - pattern: system("...#{...}...")

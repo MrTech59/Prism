@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from ..auth import require_auth
 from ..config import get_settings
 from ..db import get_db
-from ..services import codeexec, documents, mcp_manager, memory, nim, tracking
+from ..services import auditor, codeexec, documents, mcp_manager, memory, nim, tracking
 from ..settings_store import get_app_setting
 
 import logging
@@ -251,6 +251,8 @@ async def _stream_reply(request: ChatRequest, conversation_id: int):
         except Exception as exc:  # noqa: BLE001
             log.warning("Failed to load MCP tools: %s", exc)
         mcp_tools = mcp_tools + memory.TOOL_DEFS + tracking.TOOL_DEFS
+        if get_app_setting("audit_enabled") != "0":
+            mcp_tools = mcp_tools + auditor.TOOL_DEFS
         if get_app_setting("coding_mode") == "1":
             mcp_tools = mcp_tools + codeexec.TOOL_DEFS
 
@@ -322,6 +324,8 @@ async def _stream_reply(request: ChatRequest, conversation_id: int):
                     elif name == "track_package":
                         content = await tracking.track_package(str(arguments.get("number", "")))
                         result = {"ok": True, "content": content}
+                    elif name.startswith("audit_"):
+                        result = await auditor.handle_tool(name, arguments)
                     else:
                         result = await mcp_manager.call_tool(name, arguments)
                     preview = (result.get("content") or result.get("error") or "")[:200]

@@ -239,6 +239,49 @@
   details.thinking[open] summary { color: var(--text); }
   .bubble a { transition: color .12s ease; }
   .bubble a:hover { color: #8ecbff; text-decoration: underline; }
+
+  /* ---------- Security auditor ---------- */
+  #audit-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); display: flex; align-items: center; justify-content: center; z-index: 17; }
+  #audit-box { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 20px; width: min(860px, 95vw); height: min(640px, 88vh); display: flex; flex-direction: column; }
+  #audit-box h3 { font-size: 15px; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
+  #audit-box h3 .spacer { flex: 1; }
+  #audit-pages { flex: 1; overflow-y: auto; min-height: 0; }
+  .audit-tabs { display: flex; gap: 4px; margin-bottom: 12px; }
+  .repo-card { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; }
+  .repo-card .repo-head { display: flex; align-items: center; gap: 8px; }
+  .repo-card .repo-name { font-weight: 600; font-size: 14px; }
+  .repo-card .repo-meta { color: var(--muted); font-size: 12px; margin-top: 4px; }
+  .repo-card .repo-actions { margin-left: auto; display: flex; gap: 6px; }
+  .sev-badge { display: inline-block; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 8px; text-transform: uppercase; letter-spacing: .4px; }
+  .sev-critical { background: #5c1a1a; color: #ffb3b3; }
+  .sev-high { background: #6b3410; color: #ffd9a8; }
+  .sev-medium { background: #5c4d16; color: #f0e39a; }
+  .sev-low { background: #234a63; color: #a8d8f0; }
+  .sev-info { background: #333; color: var(--muted); }
+  .val-badge { font-size: 10px; padding: 1px 6px; border-radius: 8px; background: #2a2a2a; color: var(--muted); border: 1px solid var(--border); }
+  .val-confirmed { color: #7ee2a8; border-color: #2f6b45; }
+  .val-probable { color: #ffd9a8; border-color: #6b4d10; }
+  .val-false_positive { color: #c0392b; }
+  .finding-card { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; }
+  .finding-card .f-title { font-size: 13px; font-weight: 600; }
+  .finding-card .f-meta { color: var(--muted); font-size: 11px; margin-top: 3px; font-family: ui-monospace, monospace; word-break: break-all; }
+  .finding-card .f-actions { display: flex; gap: 6px; margin-top: 8px; }
+  .finding-card details { margin-top: 8px; font-size: 12px; }
+  .finding-card details summary { cursor: pointer; color: var(--muted); }
+  .finding-card pre { background: #1a1a1a; border-radius: 8px; padding: 10px; overflow-x: auto; font-size: 11px; margin-top: 6px; white-space: pre-wrap; word-break: break-word; }
+  .audit-filter { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+  .audit-filter select, .audit-filter input { background: #2a2a2a; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; font-size: 12px; }
+  .audit-mini { background: #2a2a2a; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
+  .audit-mini:hover { background: #333; }
+  .audit-mini.danger:hover { color: #c0392b; border-color: #c0392b; }
+  .audit-mini.primary { background: var(--accent); color: #000; border-color: var(--accent); font-weight: 600; }
+  .job-row { display: flex; align-items: center; gap: 10px; font-size: 12px; padding: 7px 4px; border-bottom: 1px solid #262626; }
+  .job-row .j-status { font-weight: 600; min-width: 70px; }
+  .j-done { color: #7ee2a8; } .j-failed { color: #c0392b; } .j-running, .j-queued { color: #ffd9a8; }
+  .audit-empty { color: var(--muted); font-size: 13px; text-align: center; padding: 30px 0; }
+  .repo-add { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+  .repo-add input, .repo-add select { background: #2a2a2a; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; font-size: 13px; }
+  .repo-add input.url { flex: 1; min-width: 220px; }
 </style>
 </head>
 <body>
@@ -390,6 +433,16 @@
       <input id="tracking-key" class="set-select" type="password" placeholder="lastscanned API key (optional)">
     </div>
     <div class="set-section" style="margin-top:16px">
+      <div class="set-label">Security auditor</div>
+      <div class="set-hint" style="margin-bottom:6px">GitHub token for private repos and API access (repo scope). Webhook secret is optional — each repo gets its own; this is a fallback.</div>
+      <input id="github-token" class="set-select" type="password" placeholder="GitHub personal access token (optional)">
+      <input id="github-webhook-secret" class="set-select" type="password" placeholder="Fallback webhook secret (optional)" style="margin-top:4px">
+      <label style="display:flex;align-items:center;gap:8px;margin-top:8px;cursor:pointer">
+        <input type="checkbox" id="audit-enabled">
+        <span>Audit tools for the chat agent</span>
+      </label>
+    </div>
+    <div class="set-section" style="margin-top:16px">
       <div class="set-label">Dashboard access</div>
       <div class="set-hint" style="margin-bottom:6px" id="auth-token-hint">Password/token required to open the dashboard and API.</div>
       <input id="auth-token" class="set-select" type="password" placeholder="New password (min 8 chars)">
@@ -398,6 +451,49 @@
     <div id="edit-actions">
       <button id="settings-save-all" style="background:#2a4a3a;color:#d8f0e4">Save all</button>
       <button id="settings-close">Done</button>
+    </div>
+  </div>
+</div>
+
+<div id="audit-overlay" class="hidden">
+  <div id="audit-box">
+    <h3>🛡 Security auditor <span class="spacer"></span><button class="audit-mini" id="audit-close">Close</button></h3>
+    <div class="audit-tabs set-tabs">
+      <button class="set-tab active" data-apage="repos">Repositories</button>
+      <button class="set-tab" data-apage="findings">Findings</button>
+      <button class="set-tab" data-apage="history">History</button>
+    </div>
+    <div id="audit-pages">
+      <div class="set-page" id="apage-repos">
+        <div class="repo-add">
+          <input id="audit-repo-url" class="url" placeholder="https://github.com/owner/repo">
+          <select id="audit-repo-interval" title="Scan interval">
+            <option value="1">every 1h</option><option value="6">every 6h</option>
+            <option value="12">every 12h</option><option value="24" selected>daily</option>
+            <option value="72">every 3d</option><option value="168">weekly</option>
+          </select>
+          <input id="audit-repo-token" type="password" placeholder="token (private repo, optional)" style="width:180px">
+          <button class="audit-mini primary" id="audit-repo-add">Add</button>
+        </div>
+        <div class="set-hint" style="margin-bottom:10px">Public repos work without a token. Add a GitHub PAT in Settings → Advanced for private repos and fewer rate limits. Webhooks: POST /audit/webhook (HMAC-signed); polling runs automatically as fallback.</div>
+        <div id="audit-repo-list"></div>
+      </div>
+      <div class="set-page hidden" id="apage-findings">
+        <div class="audit-filter">
+          <select id="af-sev"><option value="">all severities</option><option>critical</option><option>high</option><option>medium</option><option>low</option><option>info</option></select>
+          <select id="af-status"><option value="">all statuses</option><option>open</option><option>acknowledged</option><option>resolved</option><option>false_positive</option></select>
+          <select id="af-repo"><option value="">all repos</option></select>
+          <input id="af-q" placeholder="search title/file/CVE" style="flex:1;min-width:120px">
+          <button class="audit-mini" id="af-refresh">Refresh</button>
+        </div>
+        <div id="audit-finding-list"></div>
+      </div>
+      <div class="set-page hidden" id="apage-history">
+        <div class="audit-filter">
+          <select id="ah-repo"><option value="">select repo…</option></select>
+        </div>
+        <div id="audit-job-list"></div>
+      </div>
     </div>
   </div>
 </div>
@@ -431,6 +527,7 @@
   </header>
   <div id="conv-list"></div>
   <footer id="sidebar-footer">
+    <button class="icon" id="audit-btn" title="Security auditor">🛡</button>
     <button class="icon" id="settings-btn" title="Settings"><svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3"/><path d="M14 2v4M8 10v4M16 18v4"/></svg> Settings</button>
     <span id="conn-status">Not connected</span>
   </footer>
@@ -1466,6 +1563,9 @@ $('settings-save-all').onclick = async () => {
     // only send secrets when the field is non-empty — empty means "unchanged"
     if ($('nim-key').value.trim()) body.api_key = $('nim-key').value.trim();
     if ($('tracking-key').value.trim()) body.tracking_api_key = $('tracking-key').value.trim();
+    if ($('github-token').value.trim()) body.github_token = $('github-token').value.trim();
+    if ($('github-webhook-secret').value.trim()) body.github_webhook_secret = $('github-webhook-secret').value.trim();
+    body.audit_enabled = $('audit-enabled').checked;
     if ($('auth-token').value.trim()) {
       if ($('auth-token').value.trim().length < 8) { alert('Password must be at least 8 characters'); btn.textContent = 'Save all'; btn.disabled = false; return; }
       body.api_token = $('auth-token').value.trim();
@@ -1477,6 +1577,8 @@ $('settings-save-all').onclick = async () => {
     } else {
       $('nim-key').value = '';
       $('tracking-key').value = '';
+      $('github-token').value = '';
+      $('github-webhook-secret').value = '';
       if (body.api_token) {
         // adopt the new token immediately so the session stays logged in
         state.token = body.api_token;
@@ -1520,6 +1622,9 @@ async function loadSettingsPanel() {
     $('auth-token-hint').textContent = s.api_token_set
       ? 'Custom password set — overrides the server .env token.'
       : 'Using the server .env token (changeme). Set a custom password below.';
+    $('github-token').value = '';
+    $('github-webhook-secret').value = '';
+    $('audit-enabled').checked = s.audit_enabled !== false;
     if (s.code_exec_backend === 'docker') loadDockerImages();
     loadMcpPanel();
     loadSchedulePanel();
@@ -2108,11 +2213,213 @@ function queueAgentInput(ev, immediate = false) {
 })();
 
 // ---------- Settings tabs ----------
-document.querySelectorAll('.set-tab').forEach(btn => {
+document.querySelectorAll('.set-tab[data-page]').forEach(btn => {
   btn.onclick = () => {
-    document.querySelectorAll('.set-tab').forEach(b => b.classList.toggle('active', b === btn));
-    document.querySelectorAll('.set-page').forEach(p => p.classList.toggle('hidden', p.id !== 'page-' + btn.dataset.page));
+    document.querySelectorAll('.set-tab[data-page]').forEach(b => b.classList.toggle('active', b === btn));
+    document.querySelectorAll('#settings-box .set-page').forEach(p => p.classList.toggle('hidden', p.id !== 'page-' + btn.dataset.page));
   };
+});
+document.querySelectorAll('.audit-tabs .set-tab').forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll('.audit-tabs .set-tab').forEach(b => b.classList.toggle('active', b === btn));
+    document.querySelectorAll('#audit-pages .set-page').forEach(p => p.classList.toggle('hidden', p.id !== 'apage-' + btn.dataset.apage));
+  };
+});
+
+// ---------- Security auditor ----------
+let auditRepos = [];
+
+function sevBadge(sev) { return `<span class="sev-badge sev-${sev}">${sev}</span>`; }
+function valBadge(v) {
+  const cls = v === 'confirmed' ? 'val-confirmed' : v === 'probable' ? 'val-probable' : v === 'false_positive' ? 'val-false_positive' : '';
+  return `<span class="val-badge ${cls}">${v}</span>`;
+}
+
+async function loadAuditRepos() {
+  try {
+    const data = await (await api('/audit/repos')).json();
+    auditRepos = data.repos || [];
+    renderAuditRepos();
+    fillAuditRepoSelects();
+  } catch (e) {
+    $('audit-repo-list').innerHTML = `<div class="audit-empty">Failed to load: ${e.message}</div>`;
+  }
+}
+
+function renderAuditRepos() {
+  const el = $('audit-repo-list');
+  if (!auditRepos.length) {
+    el.innerHTML = '<div class="audit-empty">No repositories yet — add one above.</div>';
+    return;
+  }
+  el.innerHTML = '';
+  for (const r of auditRepos) {
+    const counts = r.open_findings || {};
+    const sevTxt = Object.entries(counts).map(([k, v]) => `${sevBadge(k)} ${v}`).join(' ') || '<span class="set-hint">no open findings</span>';
+    const card = document.createElement('div');
+    card.className = 'repo-card';
+    card.innerHTML = `
+      <div class="repo-head">
+        <span class="repo-name">${r.owner}/${r.name}</span>
+        <span class="val-badge">${r.status}</span>
+        ${r.enabled ? '' : '<span class="val-badge val-false_positive">paused</span>'}
+        <span class="repo-actions">
+          <button class="audit-mini primary" data-act="audit">Audit now</button>
+          <button class="audit-mini" data-act="toggle">${r.enabled ? 'Pause' : 'Resume'}</button>
+          <button class="audit-mini danger" data-act="del">Delete</button>
+        </span>
+      </div>
+      <div class="repo-meta">
+        branch ${r.default_branch} · every ${r.scan_interval_hours}h ·
+        last audit ${r.last_audit_at ? r.last_audit_at.slice(0, 16).replace('T', ' ') : 'never'} ·
+        commit ${(r.last_commit_sha || '').slice(0, 10) || '—'} · findings ${sevTxt}
+        ${r.status_detail ? ` · <span style="color:#c0392b">${r.status_detail}</span>` : ''}
+      </div>`;
+    card.querySelector('[data-act=audit]').onclick = async () => {
+      const res = await api(`/audit/repos/${r.id}/audit`, { method: 'POST' });
+      const d = await res.json();
+      alert(d.job_id ? `Audit queued (job #${d.job_id})` : (d.detail || 'queued'));
+      setTimeout(loadAuditRepos, 1500);
+    };
+    card.querySelector('[data-act=toggle]').onclick = async () => {
+      await api(`/audit/repos/${r.id}`, { method: 'PATCH', body: JSON.stringify({ enabled: !r.enabled }) });
+      loadAuditRepos();
+    };
+    card.querySelector('[data-act=del]').onclick = async () => {
+      if (!confirm(`Remove ${r.owner}/${r.name} and all its findings?`)) return;
+      await api(`/audit/repos/${r.id}`, { method: 'DELETE' });
+      loadAuditRepos();
+    };
+    el.appendChild(card);
+  }
+}
+
+function fillAuditRepoSelects() {
+  for (const id of ['af-repo', 'ah-repo']) {
+    const sel = $(id);
+    const cur = sel.value;
+    sel.innerHTML = id === 'af-repo' ? '<option value="">all repos</option>' : '<option value="">select repo…</option>';
+    for (const r of auditRepos) {
+      const o = document.createElement('option');
+      o.value = r.id; o.textContent = `${r.owner}/${r.name}`;
+      sel.appendChild(o);
+    }
+    sel.value = cur;
+  }
+}
+
+$('audit-repo-add').onclick = async () => {
+  const url = $('audit-repo-url').value.trim();
+  if (!url) return;
+  const body = {
+    repo_url: url,
+    scan_interval_hours: parseInt($('audit-repo-interval').value, 10),
+    enabled: true,
+  };
+  if ($('audit-repo-token').value.trim()) body.github_token = $('audit-repo-token').value.trim();
+  const res = await api('/audit/repos', { method: 'POST', body: JSON.stringify(body) });
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok) { alert(d.detail || 'Failed to add repo'); return; }
+  $('audit-repo-url').value = ''; $('audit-repo-token').value = '';
+  loadAuditRepos();
+};
+
+// ---------- findings ----------
+async function loadAuditFindings() {
+  const p = new URLSearchParams();
+  if ($('af-sev').value) p.set('severity', $('af-sev').value);
+  if ($('af-status').value) p.set('status', $('af-status').value);
+  if ($('af-repo').value) p.set('repo_id', $('af-repo').value);
+  if ($('af-q').value.trim()) p.set('q', $('af-q').value.trim());
+  p.set('limit', '100');
+  try {
+    const data = await (await api('/audit/findings?' + p)).json();
+    renderAuditFindings(data.findings || []);
+  } catch (e) {
+    $('audit-finding-list').innerHTML = `<div class="audit-empty">Failed: ${e.message}</div>`;
+  }
+}
+
+function renderAuditFindings(findings) {
+  const el = $('audit-finding-list');
+  if (!findings.length) { el.innerHTML = '<div class="audit-empty">No findings match.</div>'; return; }
+  el.innerHTML = '';
+  for (const f of findings) {
+    const repo = auditRepos.find(r => r.id === f.repo_id);
+    const card = document.createElement('div');
+    card.className = 'finding-card';
+    const loc = f.file_path ? `${f.file_path}:${f.start_line || ''}` : (f.cve || 'dependency');
+    card.innerHTML = `
+      <div class="f-title">${sevBadge(f.severity)} ${valBadge(f.validation_status)} <span style="font-weight:400;color:var(--muted)">${f.status}</span> ${f.title}</div>
+      <div class="f-meta">${repo ? repo.owner + '/' + repo.name : 'repo #' + f.repo_id} · ${loc} · ${f.source} · conf ${f.confidence}% ${f.cwe ? '· ' + f.cwe : ''} ${f.cve ? '· ' + f.cve : ''} · seen ${f.last_seen.slice(0, 10)}</div>
+      <div class="f-actions">
+        ${f.status !== 'acknowledged' ? '<button class="audit-mini" data-st="acknowledged">Ack</button>' : ''}
+        ${f.status !== 'resolved' ? '<button class="audit-mini" data-st="resolved">Resolve</button>' : ''}
+        ${f.status !== 'false_positive' ? '<button class="audit-mini danger" data-st="false_positive">False positive</button>' : ''}
+        ${f.status !== 'open' ? '<button class="audit-mini" data-st="open">Reopen</button>' : ''}
+      </div>
+      <details><summary>Evidence & remediation</summary>
+        ${f.explanation ? `<div style="margin:6px 0">${f.explanation}</div>` : ''}
+        ${f.prerequisites ? `<div style="margin:6px 0;color:var(--muted)">Prerequisites: ${f.prerequisites}</div>` : ''}
+        ${f.remediation ? `<div style="margin:6px 0">Fix: ${f.remediation}</div>` : ''}
+        ${f.code_evidence ? `<pre>${f.code_evidence.replace(/</g, '&lt;')}</pre>` : ''}
+        ${f.ai_analysis ? `<pre>${f.ai_analysis.replace(/</g, '&lt;')}</pre>` : ''}
+      </details>`;
+    card.querySelectorAll('[data-st]').forEach(b => {
+      b.onclick = async () => {
+        await api(`/audit/findings/${f.id}`, { method: 'PATCH', body: JSON.stringify({ status: b.dataset.st }) });
+        loadAuditFindings();
+      };
+    });
+    el.appendChild(card);
+  }
+}
+$('af-refresh').onclick = loadAuditFindings;
+$('af-sev').onchange = loadAuditFindings;
+$('af-status').onchange = loadAuditFindings;
+$('af-repo').onchange = loadAuditFindings;
+$('af-q').onkeydown = (e) => { if (e.key === 'Enter') loadAuditFindings(); };
+
+// ---------- history ----------
+async function loadAuditHistory() {
+  const rid = $('ah-repo').value;
+  const el = $('audit-job-list');
+  if (!rid) { el.innerHTML = '<div class="audit-empty">Select a repository.</div>'; return; }
+  try {
+    const data = await (await api(`/audit/history/${rid}`)).json();
+    const jobs = data.jobs || [];
+    if (!jobs.length) { el.innerHTML = '<div class="audit-empty">No audits yet.</div>'; return; }
+    el.innerHTML = '';
+    for (const j of jobs) {
+      const row = document.createElement('div');
+      row.className = 'job-row';
+      const dur = j.duration_s != null ? `${j.duration_s}s` : '—';
+      row.innerHTML = `
+        <span class="j-status j-${j.status}">${j.status}</span>
+        <span style="font-family:monospace">${(j.commit_sha || '').slice(0, 10)}</span>
+        <span style="color:var(--muted)">${j.trigger}</span>
+        <span style="margin-left:auto;color:var(--muted)">
+          ${j.finished_at ? j.finished_at.slice(0, 16).replace('T', ' ') : ''} · ${dur}
+          ${j.new_findings ? ` · +${j.new_findings} new` : ''}${j.fixed_findings ? ` · −${j.fixed_findings} fixed` : ''}
+        </span>`;
+      if (j.error) row.title = j.error;
+      el.appendChild(row);
+    }
+  } catch (e) {
+    el.innerHTML = `<div class="audit-empty">Failed: ${e.message}</div>`;
+  }
+}
+$('ah-repo').onchange = loadAuditHistory;
+
+// ---------- overlay wiring ----------
+$('audit-btn').onclick = () => {
+  $('audit-overlay').classList.remove('hidden');
+  loadAuditRepos();
+  loadAuditFindings();
+};
+$('audit-close').onclick = () => $('audit-overlay').classList.add('hidden');
+$('audit-overlay').addEventListener('click', (e) => {
+  if (e.target === $('audit-overlay')) $('audit-overlay').classList.add('hidden');
 });
 
 // ---------- Boot ----------

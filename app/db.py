@@ -67,6 +67,98 @@ CREATE TABLE IF NOT EXISTS memories (
     last_used TEXT,
     use_count INTEGER NOT NULL DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS audit_repos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    repo_url TEXT NOT NULL,
+    owner TEXT NOT NULL,
+    name TEXT NOT NULL,
+    default_branch TEXT NOT NULL DEFAULT 'main',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    scan_interval_hours INTEGER NOT NULL DEFAULT 24,
+    webhook_secret TEXT,
+    github_token TEXT,
+    last_commit_sha TEXT,
+    last_audit_at TEXT,
+    next_audit_at TEXT,
+    status TEXT NOT NULL DEFAULT 'pending',
+    status_detail TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE(owner, name)
+);
+
+CREATE TABLE IF NOT EXISTS audit_jobs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    repo_id INTEGER NOT NULL REFERENCES audit_repos(id) ON DELETE CASCADE,
+    commit_sha TEXT NOT NULL,
+    trigger TEXT NOT NULL DEFAULT 'manual',
+    status TEXT NOT NULL DEFAULT 'queued',
+    attempt INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    started_at TEXT,
+    finished_at TEXT,
+    duration_s REAL,
+    error TEXT,
+    new_findings INTEGER NOT NULL DEFAULT 0,
+    fixed_findings INTEGER NOT NULL DEFAULT 0,
+    stats TEXT
+);
+
+-- one audit per repo+commit regardless of trigger source
+CREATE UNIQUE INDEX IF NOT EXISTS idx_audit_jobs_dedup
+    ON audit_jobs(repo_id, commit_sha);
+CREATE INDEX IF NOT EXISTS idx_audit_jobs_status ON audit_jobs(status, id);
+
+CREATE TABLE IF NOT EXISTS audit_findings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    repo_id INTEGER NOT NULL REFERENCES audit_repos(id) ON DELETE CASCADE,
+    job_id INTEGER REFERENCES audit_jobs(id) ON DELETE SET NULL,
+    fingerprint TEXT NOT NULL,
+    title TEXT NOT NULL,
+    severity TEXT NOT NULL DEFAULT 'info',
+    confidence INTEGER NOT NULL DEFAULT 50,
+    cwe TEXT,
+    cve TEXT,
+    file_path TEXT,
+    start_line INTEGER,
+    end_line INTEGER,
+    code_evidence TEXT,
+    explanation TEXT,
+    prerequisites TEXT,
+    status TEXT NOT NULL DEFAULT 'open',
+    validation_status TEXT NOT NULL DEFAULT 'unverified',
+    remediation TEXT,
+    source TEXT NOT NULL,
+    branch TEXT,
+    commit_sha TEXT,
+    ai_analysis TEXT,
+    notified INTEGER NOT NULL DEFAULT 0,
+    first_seen TEXT NOT NULL DEFAULT (datetime('now')),
+    last_seen TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE(repo_id, fingerprint)
+);
+
+CREATE INDEX IF NOT EXISTS idx_audit_findings_repo ON audit_findings(repo_id, status, severity);
+
+CREATE TABLE IF NOT EXISTS audit_scans (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id INTEGER NOT NULL REFERENCES audit_jobs(id) ON DELETE CASCADE,
+    scanner TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    findings_count INTEGER NOT NULL DEFAULT 0,
+    error TEXT,
+    started_at TEXT,
+    finished_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS audit_webhook_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    delivery_id TEXT NOT NULL UNIQUE,
+    repo_id INTEGER,
+    event TEXT,
+    received_at TEXT NOT NULL DEFAULT (datetime('now')),
+    processed INTEGER NOT NULL DEFAULT 0
+);
 """
 
 

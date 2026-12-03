@@ -22,6 +22,9 @@ class SettingsOut(BaseModel):
     coding_mode: bool
     api_token_set: bool
     tracking_api_key_set: bool
+    github_token_set: bool
+    github_webhook_secret_set: bool
+    audit_enabled: bool
 
 
 class SettingsIn(BaseModel):
@@ -34,6 +37,9 @@ class SettingsIn(BaseModel):
     coding_mode: bool | None = None  # enable run_code/run_shell tools
     tracking_api_key: str | None = None  # lastscanned.com key, empty clears
     api_token: str | None = None  # dashboard password; empty leaves unchanged
+    github_token: str | None = None  # GitHub PAT for private repos / API; empty leaves unchanged
+    github_webhook_secret: str | None = None  # fallback HMAC secret; empty leaves unchanged
+    audit_enabled: bool | None = None  # expose audit tools to the chat agent
 
 
 @router.get("", response_model=SettingsOut)
@@ -51,6 +57,9 @@ def get_settings_view():
         coding_mode=get_app_setting("coding_mode") == "1",
         api_token_set=bool(get_app_setting("api_token")),
         tracking_api_key_set=bool(get_app_setting("tracking_api_key")),
+        github_token_set=bool(get_app_setting("github_token")),
+        github_webhook_secret_set=bool(get_app_setting("github_webhook_secret")),
+        audit_enabled=get_app_setting("audit_enabled") != "0",
     )
 
 
@@ -81,6 +90,12 @@ def update_settings(body: SettingsIn):
     if body.api_token is not None:
         # "" clears the override and falls back to the .env API_TOKEN
         set_app_setting("api_token", body.api_token.strip())
+    if body.github_token is not None and body.github_token.strip():
+        set_app_setting("github_token", body.github_token.strip())
+    if body.github_webhook_secret is not None and body.github_webhook_secret.strip():
+        set_app_setting("github_webhook_secret", body.github_webhook_secret.strip())
+    if body.audit_enabled is not None:
+        set_app_setting("audit_enabled", "1" if body.audit_enabled else "0")
     return {"ok": True}
 
 
