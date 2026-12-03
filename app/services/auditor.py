@@ -316,7 +316,8 @@ async def run_job(job: dict) -> None:
         stats = {"scanners": scan["status"], "total_findings": len(all_findings)}
         audit_store.set_job_status(
             job["id"], "done", finished_at=_now(), duration_s=round(duration, 1),
-            new_findings=len(new_ids), fixed_findings=fixed, stats=json.dumps(stats))
+            new_findings=len(new_ids), fixed_findings=fixed, stats=json.dumps(stats),
+            error=None)
         audit_store.update_repo(repo["id"], {
             "last_audit_at": _now(),
             "last_commit_sha": job["commit_sha"],

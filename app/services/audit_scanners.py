@@ -236,6 +236,8 @@ def _parse_osv(raw: str) -> list[dict]:
     out = []
     for res in (data.get("results") or []):
         src_path = (res.get("source") or {}).get("path") or ""
+        if src_path.startswith("/src/"):
+            src_path = src_path[5:]  # container mount prefix isn't meaningful to users
         for pkg in res.get("packages") or []:
             pinfo = pkg.get("package") or {}
             name = pinfo.get("name") or "unknown"
