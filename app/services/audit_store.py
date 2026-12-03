@@ -128,7 +128,7 @@ def job_running_count() -> int:
 
 def set_job_status(job_id: int, status: str, **fields) -> None:
     allowed = {"started_at", "finished_at", "duration_s", "error",
-               "new_findings", "fixed_findings", "stats"}
+               "new_findings", "fixed_findings", "stats", "attempt"}
     sets = {k: v for k, v in fields.items() if k in allowed}
     cols = ["status", *sets.keys()]
     vals = [status, *sets.values(), job_id]

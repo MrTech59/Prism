@@ -330,7 +330,7 @@ async def run_all(repo: dict, job_id: int) -> dict:
             scan_status[name] = ("failed", 0, (err or "no output")[:300])
             return
         findings = parsers[name](raw)
-        _finish_scan(scan_id, "done", len(findings))
+        _finish_scan(scan_id, "done", len(findings), None)
         scan_status[name] = ("done", len(findings), None)
         results[name] = findings
 

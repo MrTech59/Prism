@@ -243,7 +243,9 @@ async def run_job(job: dict) -> None:
         await audit_git.ensure_clone(repo)
         await audit_git.checkout(repo, job["commit_sha"])
 
-        # 2. scanners
+        # 2. scanners (clear prior attempt's scan rows first)
+        with get_db() as conn:
+            conn.execute("DELETE FROM audit_scans WHERE job_id = ?", (job["id"],))
         scan = await audit_scanners.run_all(repo, job["id"])
         all_findings = [f for group in scan["findings"].values() for f in group]
 
@@ -329,7 +331,8 @@ async def run_job(job: dict) -> None:
         log.exception("audit job %s failed", job["id"])
         attempt = job.get("attempt", 0)
         if attempt < JOB_RETRIES:
-            audit_store.set_job_status(job["id"], "queued", error=repr(exc)[:500])
+            audit_store.set_job_status(job["id"], "queued", error=repr(exc)[:500],
+                                       attempt=attempt + 1)
         else:
             audit_store.set_job_status(job["id"], "failed", finished_at=_now(),
                                        error=repr(exc)[:500])
