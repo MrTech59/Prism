@@ -15,7 +15,8 @@ Self-hosted ChatGPT-style backend + web dashboard. FastAPI proxies to [NVIDIA NI
 - **Agent tools (MCP)** — connect any MCP server (browser automation, APIs, etc.); tool calls stream into the collapsible Thinking section
 - **Agent view** — live SSE preview of the agent's browser with click/type forwarding and a take-control mode to pause the agent and drive it yourself
 - **Code execution** — `run_code` (Python) and `run_shell` (bash) tools in a persistent `/workspace`, locally or in Docker on a remote host; coding mode toggle in Settings → Advanced
-- **Package tracking** — `track_package` tool across 500+ carriers via lastscanned.com (free tier, optional API key)
+- **Package tracking** — `track_package` tool across 500+ carriers via lastscanned.com (free tier, optional API key), plus carrier-direct tracking links
+- **Security auditor** — continuous GitHub repo auditing: managed clones, Semgrep SAST + Gitleaks secrets + OSV dependency scanning in a network-isolated Docker sandbox, AI triage and bounded investigation, webhook + polling triggers, findings dashboard with status tracking, Telegram alerts
 - **Telegram bot** — notifications when agent tasks finish, plus `/status`, `/tasks`, and chat commands; scheduled tasks (daily/interval) push results to Telegram
 - **Voice** — speech-to-text input and Piper TTS read-aloud replies
 - **Auth** — bearer token (`API_TOKEN` env var, changeable in Settings → Advanced)
@@ -109,6 +110,40 @@ data: {"delta": "..."}       // answer delta
 data: {"done": true, "conversation_id": 3}
 data: {"error": "..."}
 ```
+
+## Security auditor
+
+Continuous auditing of GitHub repositories (public repos work out of the box; private repos need a GitHub token with `repo` scope saved on the repo record).
+
+- **Pipeline** — managed clones (fetch-only, never re-cloned) → Semgrep (SAST) + Gitleaks (secrets, redacted) + OSV-Scanner (dependencies) in a `--network none`, read-only Docker container → AI triage (verdicts capped below "confirmed"; only OSV gets confirmed) → bounded investigation agent for critical/high findings
+- **Triggers** — manual audit, GitHub webhook (HMAC-SHA256 verified, delivery-id deduplicated), or polling fallback (default every 24h per repo, ≥15 min between GitHub API checks)
+- **Isolation** — scanners run in the `prism-audit` image (`scanner/Dockerfile`) with no network and no host mounts; repo content is treated as untrusted data in all AI prompts
+- **UI** — dashboard "Security" overlay: repos, findings (filter by severity/status/confidence, mark resolved/acknowledged/false-positive), per-commit audit history
+- **Chat tools** — `audit_list_repos`, `audit_findings`, `audit_report` available to the assistant (Settings → Advanced → `audit_enabled`)
+
+### Auditor API
+
+All routes require auth except `/audit/webhook` (HMAC is the auth).
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET/POST | `/audit/repos` | List / register repos (`repo_url`, `scan_interval_hours`, optional `github_token`) |
+| GET/PATCH/DELETE | `/audit/repos/{id}` | Detail / update settings / remove |
+| POST | `/audit/repos/{id}/audit` | Trigger manual audit |
+| GET | `/audit/repos/{id}/webhook-info` | Webhook URL + secret for GitHub repo settings |
+| GET | `/audit/findings` | Query findings (filters: repo_id, severity, status, validation, min_confidence, q) |
+| GET/PATCH | `/audit/findings/{id}` | Detail / update status |
+| GET | `/audit/jobs`, `/audit/jobs/{id}` | Job queue / job detail with per-scanner results |
+| POST | `/audit/webhook` | GitHub webhook receiver (push/release/ping) |
+
+### Auditor setup
+
+```bash
+# build the scanner image once on the docker host
+ssh <code-exec-host> "cd <repo> && docker build -t prism-audit scanner/"
+```
+
+Set `code_exec_host` in Settings → Advanced (SSH target used for clones and scanner containers). For webhooks, copy the URL + secret from the repo's "webhook-info" into the GitHub repo's webhook settings (events: push, release) — polling works without it.
 
 ## Deployment (Linux / LXC)
 
