@@ -192,9 +192,18 @@ async def handle_webhook(body: bytes, signature: str | None,
 # ---------- polling fallback ----------
 
 
+_last_poll: dict[int, datetime] = {}
+POLL_MIN_INTERVAL = timedelta(minutes=15)  # stay well under GitHub's 60/hr unauth limit
+
+
 async def _poll_repos() -> None:
     repos = [r for r in audit_store.list_repos() if r.get("enabled")]
+    now = datetime.now()
     for repo in repos:
+        last = _last_poll.get(repo["id"])
+        if last and now - last < POLL_MIN_INTERVAL:
+            continue
+        _last_poll[repo["id"]] = now
         try:
             sha = await _poll_head(repo)
             if not sha:
@@ -205,6 +214,18 @@ async def _poll_repos() -> None:
                     log.info("poll detected new commit %s on %s/%s -> job %s",
                              sha[:12], repo["owner"], repo["name"], job_id)
                 audit_store.update_repo(repo["id"], {"last_commit_sha": sha})
+            # scheduled interval re-audit (also refreshes next_audit_at)
+            nxt = repo.get("next_audit_at")
+            if nxt:
+                try:
+                    if now >= datetime.fromisoformat(nxt):
+                        sha = repo.get("last_commit_sha")
+                        if sha:
+                            audit_store.enqueue_job(repo["id"], sha, "schedule")
+                        audit_store.update_repo(repo["id"], {
+                            "next_audit_at": _next_audit(repo["scan_interval_hours"]).isoformat()})
+                except (ValueError, TypeError):
+                    pass
         except Exception as exc:  # noqa: BLE001
             log.warning("poll failed for repo %s: %r", repo["id"], exc)
 
