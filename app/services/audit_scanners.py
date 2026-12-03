@@ -169,15 +169,25 @@ def _parse_semgrep(raw: str) -> list[dict]:
             "severity": SEV_MAP.get(str(extra.get("severity", "")).upper(), "medium"),
             "confidence": 60,
             "cwe": _first_cwe(meta),
-            "file_path": r.get("path"),
+            "file_path": _strip_mount(r.get("path")),
             "start_line": start.get("line"),
             "end_line": end.get("line"),
             "code_evidence": r.get("extra", {}).get("lines", "") or None,
             "explanation": None,
             "remediation": None,
-            "fingerprint": _fp("semgrep", r.get("path") or "", str(title)[:80]),
+            "fingerprint": _fp("semgrep", _strip_mount(r.get("path")) or "", str(title)[:80]),
         })
     return out
+
+
+def _strip_mount(path: str | None) -> str | None:
+    """Remove the /src container mount prefix so paths are repo-relative."""
+    if not path:
+        return path
+    p = str(path)
+    if p.startswith("/src/"):
+        return p[5:]
+    return p.lstrip("/") or None
 
 
 def _first_cwe(meta: dict) -> str | None:
@@ -216,14 +226,14 @@ def _parse_gitleaks(raw: str) -> list[dict]:
             "severity": "high",
             "confidence": 85,
             "cwe": "CWE-798",
-            "file_path": r.get("File"),
+            "file_path": _strip_mount(r.get("File")),
             "start_line": r.get("StartLine"),
             "end_line": r.get("EndLine"),
             # Secret and Match are deliberately redacted — never stored raw
             "code_evidence": f"Rule: {r.get('RuleID')} — match: {_redact(r.get('Match'))}",
             "explanation": None,
             "remediation": "Remove the secret from the repository, rotate it immediately, and add the file/pattern to .gitignore or a secrets-scanning rule.",
-            "fingerprint": _fp("gitleaks", r.get("File") or "", str(r.get("RuleID") or "")),
+            "fingerprint": _fp("gitleaks", _strip_mount(r.get("File")) or "", str(r.get("RuleID") or "")),
         })
     return out
 
@@ -235,9 +245,7 @@ def _parse_osv(raw: str) -> list[dict]:
         return []
     out = []
     for res in (data.get("results") or []):
-        src_path = (res.get("source") or {}).get("path") or ""
-        if src_path.startswith("/src/"):
-            src_path = src_path[5:]  # container mount prefix isn't meaningful to users
+        src_path = _strip_mount((res.get("source") or {}).get("path") or "")
         for pkg in res.get("packages") or []:
             pinfo = pkg.get("package") or {}
             name = pinfo.get("name") or "unknown"

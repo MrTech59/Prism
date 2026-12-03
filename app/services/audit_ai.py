@@ -26,6 +26,7 @@ from ..services import audit_git, nim
 log = logging.getLogger(__name__)
 
 MAX_TRIAGE = 25          # findings sent to the model per audit
+TRIAGE_CHUNK = 8         # findings per LLM call (keeps JSON responses untruncated)
 MAX_EVIDENCE_CHARS = 6000
 MAX_INVESTIGATE = 3      # investigations per audit
 INVESTIGATE_ROUNDS = 6
@@ -60,11 +61,7 @@ def _extract_json_array(text: str) -> list:
         return []
 
 
-async def triage_findings(repo: dict, findings: list[dict]) -> dict[int, dict]:
-    """Return {finding_index: ai_verdict} for the findings we could assess."""
-    if not findings:
-        return {}
-    batch = findings[:MAX_TRIAGE]
+async def _triage_chunk(repo: dict, batch: list[dict], offset: int) -> dict[int, dict]:
     items = []
     for i, f in enumerate(batch):
         snippet = ""
@@ -74,7 +71,7 @@ async def triage_findings(repo: dict, findings: list[dict]) -> dict[int, dict]:
                 (f.get("end_line") or f["start_line"]) + 5,
             )
         items.append({
-            "index": i,
+            "index": offset + i,
             "source": f["source"],
             "title": f["title"],
             "severity": f["severity"],
@@ -102,19 +99,38 @@ async def triage_findings(repo: dict, findings: list[dict]) -> dict[int, dict]:
         raw = await _chat([
             {"role": "system", "content": "You output only valid JSON arrays. No prose."},
             {"role": "user", "content": prompt},
-        ], max_tokens=4000)
+        ], max_tokens=3000)
     except Exception as exc:  # noqa: BLE001
         log.warning("audit triage LLM call failed: %r", exc)
         return {}
     verdicts = _extract_json_array(raw)
+    if not verdicts:
+        log.warning("audit triage: no JSON array in LLM response (%d chars): %r",
+                    len(raw), raw[:200])
     out = {}
     for v in verdicts:
         try:
             idx = int(v.get("index"))
         except (TypeError, ValueError):
             continue
-        if 0 <= idx < len(batch):
+        if offset <= idx < offset + len(batch):
             out[idx] = v
+    return out
+
+
+async def triage_findings(repo: dict, findings: list[dict]) -> dict[int, dict]:
+    """Return {finding_index: ai_verdict} for the findings we could assess.
+
+    Findings are sent in chunks — a single call for all findings produces
+    responses larger than max_tokens, which truncates the JSON array and
+    silently yields zero verdicts.
+    """
+    if not findings:
+        return {}
+    batch = findings[:MAX_TRIAGE]
+    out: dict[int, dict] = {}
+    for offset in range(0, len(batch), TRIAGE_CHUNK):
+        out.update(await _triage_chunk(repo, batch[offset:offset + TRIAGE_CHUNK], offset))
     return out
 
 
@@ -153,10 +169,14 @@ async def _agent_tool(repo: dict, name: str, args: dict) -> str:
     try:
         if name == "read_file":
             path = str(args.get("path", ""))[:300]
+            # normalize container-style paths the model may echo back
+            if path.startswith("/src/"):
+                path = path[5:]
+            path = path.lstrip("/")
             start = max(1, int(args.get("start_line") or 1))
             end = min(start + 200, int(args.get("end_line") or start + 80))
             # path traversal guard — repo files only
-            if ".." in path.split("/") or path.startswith("/"):
+            if ".." in path.split("/") or not path:
                 return "(invalid path)"
             return (await audit_git.read_snippet(repo, path, start, end))[:INVESTIGATE_SNIPPET]
         if name == "search":
@@ -225,6 +245,21 @@ async def investigate(repo: dict, finding: dict) -> dict | None:
                     "tool_call_id": tc.get("id"),
                     "content": result,
                 })
+        # rounds exhausted while still calling tools — force a verdict
+        convo.append({"role": "user", "content":
+                      "Stop investigating. Output your final verdict JSON now."})
+        text = ""
+        async for kind, payload in nim.chat_completion_stream(
+            convo, max_tokens=1500, temperature=0.1,
+        ):
+            if kind == "content":
+                text += payload
+        m = re.search(r"\{.*\}", text, re.DOTALL)
+        if m:
+            try:
+                return json.loads(m.group(0))
+            except json.JSONDecodeError:
+                pass
     except Exception as exc:  # noqa: BLE001
         log.warning("investigation failed: %r", exc)
     return None
