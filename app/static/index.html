@@ -404,6 +404,15 @@
       </div>
       <div id="sched-status" class="set-hint"></div>
     </div>
+    <div class="set-section" style="margin-top:16px">
+      <div class="set-label">Updates</div>
+      <div class="set-hint" style="margin-bottom:6px">Installed version: <code id="app-version">…</code></div>
+      <div class="set-row" style="gap:8px;align-items:center">
+        <button id="btn-update" class="audit-mini primary">Check for updates &amp; install</button>
+        <span id="update-status" class="set-hint"></span>
+      </div>
+      <div class="set-hint" style="margin-top:4px">Backs up .env and databases to backups/, pulls latest code, reinstalls dependencies, then restarts the server. Watch data/update.log for progress.</div>
+    </div>
     </div>
     <div class="set-page hidden" id="page-advanced">
     <div class="set-section">
@@ -1625,6 +1634,7 @@ async function loadSettingsPanel() {
     $('github-token').value = '';
     $('github-webhook-secret').value = '';
     $('audit-enabled').checked = s.audit_enabled !== false;
+    $('app-version').textContent = s.app_version || 'unknown';
     if (s.code_exec_backend === 'docker') loadDockerImages();
     loadMcpPanel();
     loadSchedulePanel();
@@ -1667,6 +1677,35 @@ async function saveModelSelection() {
 }
 $('primary-select').addEventListener('change', saveModelSelection);
 $('fallback-select').addEventListener('change', saveModelSelection);
+
+// ---------- Self-update ----------
+$('btn-update').onclick = async () => {
+  if (!confirm('Update Prism now? This backs up your config, pulls the latest code, reinstalls dependencies, and restarts the server (~30s downtime).')) return;
+  const btn = $('btn-update'), st = $('update-status');
+  btn.disabled = true;
+  st.textContent = 'Starting update…';
+  try {
+    const res = await api('/settings/update', { method: 'POST' });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(d.detail || `HTTP ${res.status}`);
+    st.textContent = 'Update running — server will restart shortly…';
+    // poll /health (unauthenticated) until the restarted server answers, then reload
+    const deadline = Date.now() + 5 * 60 * 1000;
+    while (Date.now() < deadline) {
+      await new Promise(r => setTimeout(r, 4000));
+      try {
+        const h = await fetch('/health');
+        if (h.ok) { location.reload(); return; }
+      } catch (e) { /* server still down/restarting */ }
+      st.textContent = 'Update running — server restarting…';
+    }
+    st.textContent = 'Update may still be running — check data/update.log and reload manually.';
+    btn.disabled = false;
+  } catch (e) {
+    st.textContent = `Update failed to start: ${e.message}`;
+    btn.disabled = false;
+  }
+};
 
 // ---------- Scheduled tasks ----------
 async function loadSchedulePanel() {

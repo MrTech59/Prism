@@ -1,5 +1,9 @@
 import asyncio
+import json
+import shutil
+import subprocess
 import time
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -10,6 +14,8 @@ from ..services import nim
 from ..settings_store import get_app_setting, set_app_setting
 
 router = APIRouter(prefix="/settings", tags=["settings"], dependencies=[Depends(require_auth)])
+
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
 
 class SettingsOut(BaseModel):
@@ -25,6 +31,7 @@ class SettingsOut(BaseModel):
     github_token_set: bool
     github_webhook_secret_set: bool
     audit_enabled: bool
+    app_version: str
 
 
 class SettingsIn(BaseModel):
@@ -60,6 +67,7 @@ def get_settings_view():
         github_token_set=bool(get_app_setting("github_token")),
         github_webhook_secret_set=bool(get_app_setting("github_webhook_secret")),
         audit_enabled=get_app_setting("audit_enabled") != "0",
+        app_version=_git_version(),
     )
 
 
@@ -139,3 +147,125 @@ async def available_models():
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"Failed to list NIM models: {exc}") from exc
     return {"models": sorted(m["id"] for m in models), "key_source": "custom" if get_app_setting("nim_api_key") else "env"}
+
+
+# ---------- self-update ----------
+
+_version_cache: tuple[float, str] | None = None
+
+
+def _git_version() -> str:
+    global _version_cache
+    now = time.time()
+    if _version_cache and now - _version_cache[0] < 60:
+        return _version_cache[1]
+    try:
+        out = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"], cwd=REPO_ROOT,
+            capture_output=True, text=True, timeout=5,
+        )
+        ver = out.stdout.strip() if out.returncode == 0 else ""
+    except Exception:  # noqa: BLE001
+        ver = ""
+    _version_cache = (now, ver or "unknown")
+    return _version_cache[1]
+
+
+_update_running = False
+
+
+async def _run(cmd: list[str], log) -> int:
+    proc = await asyncio.create_subprocess_exec(
+        *cmd, cwd=REPO_ROOT,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+    )
+    while True:
+        line = await proc.stdout.readline()
+        if not line:
+            break
+        log.write(line.decode("utf-8", "replace"))
+        log.flush()
+    return await proc.wait()
+
+
+async def _do_update() -> None:
+    """Backup config, git pull, reinstall deps, then restart the service."""
+    global _update_running
+    ts = time.strftime("%Y%m%d-%H%M%S")
+    backup = REPO_ROOT / "backups" / ts
+    log_path = REPO_ROOT / "data" / "update.log"
+    try:
+        backup.mkdir(parents=True, exist_ok=True)
+        (REPO_ROOT / "data").mkdir(exist_ok=True)
+        with open(log_path, "a", encoding="utf-8") as log:
+            log.write(f"\n===== update {ts} =====\n")
+            # 1. backup config + databases
+            env = REPO_ROOT / ".env"
+            if env.exists():
+                shutil.copy2(env, backup / ".env")
+            for db in (REPO_ROOT / "data").glob("*.db"):
+                shutil.copy2(db, backup / db.name)
+            log.write(f"backed up to {backup}\n")
+            # 2. pull
+            if await _run(["git", "pull", "--ff-only"], log) != 0:
+                log.write("git pull failed — aborting update\n")
+                return
+            # 3. deps
+            pip = REPO_ROOT / "venv" / "bin" / "pip"
+            pip_cmd = [str(pip)] if pip.exists() else ["python", "-m", "pip"]
+            if await _run([*pip_cmd, "install", "-r", "requirements.txt"], log) != 0:
+                log.write("pip install failed — continuing anyway\n")
+            # 4. restart via systemd if available
+            for unit in ("ai-server.service", "prism.service"):
+                if shutil.which("systemctl") and await _service_exists(unit):
+                    await _schedule_restart(unit, log)
+                    return
+            log.write("no systemd service found — restart manually to apply\n")
+    except Exception as exc:  # noqa: BLE001
+        try:
+            with open(log_path, "a", encoding="utf-8") as log:
+                log.write(f"update error: {exc}\n")
+        except Exception:  # noqa: BLE001
+            pass
+    finally:
+        _update_running = False
+
+
+async def _service_exists(unit: str) -> bool:
+    proc = await asyncio.create_subprocess_exec(
+        "systemctl", "cat", unit,
+        stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+    )
+    return await proc.wait() == 0
+
+
+async def _schedule_restart(unit: str, log) -> None:
+    """Restart the service shortly after this response is sent.
+
+    systemd-run detaches the restart from this process's cgroup so it
+    survives the service stopping itself.
+    """
+    if shutil.which("systemd-run"):
+        await asyncio.create_subprocess_exec(
+            "systemd-run", "--on-active=3", "systemctl", "restart", unit,
+            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+        )
+    else:
+        await asyncio.create_subprocess_exec(
+            "sh", "-c", f"sleep 3 && systemctl restart {unit}",
+            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    log.write(f"scheduled restart of {unit}\n")
+
+
+@router.post("/update")
+async def trigger_update():
+    global _update_running
+    if not (REPO_ROOT / ".git").exists():
+        raise HTTPException(status_code=400, detail="Not a git checkout — update manually")
+    if _update_running:
+        raise HTTPException(status_code=409, detail="An update is already running")
+    _update_running = True
+    asyncio.create_task(_do_update())
+    return {"ok": True, "started": True, "message": "Update started — the server will restart when done. Watch data/update.log for progress."}
