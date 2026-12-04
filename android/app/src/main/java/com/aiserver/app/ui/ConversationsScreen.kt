@@ -8,6 +8,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ExitToApp
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
@@ -21,7 +22,7 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ConversationsScreen(onOpen: (Int) -> Unit, onNewChat: (Int) -> Unit, onLibrary: () -> Unit) {
+fun ConversationsScreen(onOpen: (Int) -> Unit, onNewChat: (Int) -> Unit, onLibrary: () -> Unit, onLogout: () -> Unit = {}) {
     var convs by remember { mutableStateOf<List<Conversation>>(emptyList()) }
     var showServerSettings by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -54,6 +55,9 @@ fun ConversationsScreen(onOpen: (Int) -> Unit, onNewChat: (Int) -> Unit, onLibra
                     }
                     IconButton(onClick = onLibrary) {
                         Icon(Icons.Default.Folder, contentDescription = "Attachment library")
+                    }
+                    IconButton(onClick = onLogout) {
+                        Icon(Icons.Default.ExitToApp, contentDescription = "Sign out")
                     }
                 },
             )

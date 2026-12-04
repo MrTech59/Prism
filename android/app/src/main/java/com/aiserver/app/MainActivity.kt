@@ -48,6 +48,7 @@ class MainActivity : ComponentActivity() {
 fun AIApp(prefs: android.content.SharedPreferences) {
     var loggedIn by remember { mutableStateOf(Api.token.isNotEmpty()) }
     val nav = rememberNavController()
+    val scope = rememberCoroutineScope()
 
     if (!loggedIn) {
         LoginScreen(prefs = prefs, onLogin = {
@@ -62,6 +63,17 @@ fun AIApp(prefs: android.content.SharedPreferences) {
                 onOpen = { id -> nav.navigate("chat/$id") },
                 onNewChat = { id -> nav.navigate("chat/$id") { popUpTo("conversations") } },
                 onLibrary = { nav.navigate("library") },
+                onLogout = {
+                    scope.launch {
+                        Api.logout()
+                        Api.token = ""
+                        prefs.edit()
+                            .remove("api_token")
+                            .remove("username")
+                            .apply()
+                        loggedIn = false
+                    }
+                },
             )
         }
         composable(
