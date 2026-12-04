@@ -179,6 +179,11 @@
   .model-chip:hover { background: #333; }
   .key-row { display: flex; gap: 8px; }
   .key-row input { flex: 1; min-width: 0; background: #2a2a2a; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; font-size: 13px; font-family: monospace; }
+  .set-btn { background: var(--accent); color: #000; border: none; border-radius: 8px; padding: 7px 14px; font-weight: 600; cursor: pointer; font-size: 13px; }
+  .set-btn:hover { filter: brightness(1.1); }
+  .set-btn.secondary { background: #2a2a2a; color: var(--text); border: 1px solid var(--border); font-weight: 400; }
+  .set-btn.secondary:hover { background: #333; filter: none; }
+  .set-btn:disabled { opacity: 0.5; cursor: default; }
   .key-row button { background: var(--accent); color: #000; border: none; border-radius: 8px; padding: 7px 14px; font-weight: 600; cursor: pointer; font-size: 13px; }
   .set-select { width: 100%; background: #2a2a2a; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; font-size: 13px; }
   .set-hint { font-size: 11px; color: var(--muted); margin-top: 4px; }
@@ -391,7 +396,7 @@
         <input id="mcp-args" class="set-select" placeholder="args, space-separated (e.g. -y @modelcontextprotocol/server-filesystem /data)" style="margin-top:4px">
         <input id="mcp-url" class="set-select" placeholder="http://host:port/mcp" style="margin-top:4px">
         <div class="set-hint">stdio: command + args. http: URL only. Fields for the other transport are ignored.</div>
-        <button id="mcp-save" style="margin-top:6px">Add server</button>
+        <button class="set-btn" id="mcp-save" style="margin-top:6px">Add server</button>
       </div>
       <div id="mcp-status" class="set-hint"></div>
     </div>
@@ -403,7 +408,7 @@
       <div id="mem-list"></div>
       <div style="display:flex;gap:6px;margin-top:6px">
         <input id="mem-input" class="set-select" placeholder="e.g. I prefer dark mode">
-        <button id="mem-add">Add</button>
+        <button class="set-btn" id="mem-add">Add</button>
       </div>
     </div>
     </div>
@@ -423,7 +428,7 @@
         </select>
         <select id="sched-time" class="set-select" style="width:90px"></select>
         <input id="sched-value" class="set-select" placeholder="60" style="width:90px;display:none">
-        <button id="sched-add">Add</button>
+        <button class="set-btn" id="sched-add">Add</button>
       </div>
       <div id="sched-status" class="set-hint"></div>
     </div>
@@ -449,7 +454,7 @@
           <option value="user">user</option>
           <option value="admin">admin</option>
         </select>
-        <button id="user-add">Add</button>
+        <button class="set-btn" id="user-add">Add</button>
       </div>
       <div id="user-status" class="set-hint"></div>
     </div>
@@ -499,7 +504,7 @@
     </div>
     <div id="edit-actions">
       <button id="settings-save-all" style="background:#2a4a3a;color:#d8f0e4">Save all</button>
-      <button id="settings-close">Done</button>
+      <button class="set-btn secondary" id="settings-close">Done</button>
     </div>
     </div>
   </div>
