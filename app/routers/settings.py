@@ -31,6 +31,7 @@ class SettingsOut(BaseModel):
     github_token_set: bool
     github_webhook_secret_set: bool
     audit_enabled: bool
+    registration_open: bool
     app_version: str
 
 
@@ -47,6 +48,7 @@ class SettingsIn(BaseModel):
     github_token: str | None = None  # GitHub PAT for private repos / API; empty leaves unchanged
     github_webhook_secret: str | None = None  # fallback HMAC secret; empty leaves unchanged
     audit_enabled: bool | None = None  # expose audit tools to the chat agent
+    registration_open: bool | None = None  # allow new account sign-ups
 
 
 @router.get("", response_model=SettingsOut)
@@ -67,6 +69,7 @@ def get_settings_view():
         github_token_set=bool(get_app_setting("github_token")),
         github_webhook_secret_set=bool(get_app_setting("github_webhook_secret")),
         audit_enabled=get_app_setting("audit_enabled") != "0",
+        registration_open=get_app_setting("auth_registration_open") != "0",
         app_version=_git_version(),
     )
 
@@ -104,6 +107,8 @@ def update_settings(body: SettingsIn, admin: dict = Depends(require_admin)):
         set_app_setting("github_webhook_secret", body.github_webhook_secret.strip())
     if body.audit_enabled is not None:
         set_app_setting("audit_enabled", "1" if body.audit_enabled else "0")
+    if body.registration_open is not None:
+        set_app_setting("auth_registration_open", "1" if body.registration_open else "0")
     return {"ok": True}
 
 

@@ -8,10 +8,12 @@ bearer token; authenticity is proven by the HMAC-SHA256 signature.
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from ..auth import require_admin
+from ..auth import current_user, require_admin, require_auth
 from ..services import audit_fix, audit_store, auditor
 
-router = APIRouter(prefix="/audit", tags=["audit"], dependencies=[Depends(require_admin)])
+# Read endpoints are open to any signed-in user; every mutating route
+# additionally requires admin (enforced per-endpoint below).
+router = APIRouter(prefix="/audit", tags=["audit"], dependencies=[Depends(require_auth)])
 webhook_router = APIRouter(prefix="/audit", tags=["audit"])
 
 
@@ -43,7 +45,7 @@ def list_repos():
 
 
 @router.post("/repos")
-async def add_repo(body: RepoIn):
+async def add_repo(body: RepoIn, admin: dict = Depends(require_admin)):
     try:
         repo = await auditor.register_repo(
             body.repo_url, body.scan_interval_hours,
@@ -74,7 +76,7 @@ def _severity_counts(repo_id: int) -> dict:
 
 
 @router.patch("/repos/{repo_id}")
-def patch_repo(repo_id: int, body: RepoPatch):
+def patch_repo(repo_id: int, body: RepoPatch, admin: dict = Depends(require_admin)):
     fields = body.model_dump(exclude_none=True)
     if "enabled" in fields:
         fields["enabled"] = int(fields["enabled"])
@@ -87,14 +89,14 @@ def patch_repo(repo_id: int, body: RepoPatch):
 
 
 @router.delete("/repos/{repo_id}")
-def remove_repo(repo_id: int):
+def remove_repo(repo_id: int, admin: dict = Depends(require_admin)):
     if not audit_store.delete_repo(repo_id):
         raise HTTPException(status_code=404, detail="Repo not found")
     return {"ok": True}
 
 
 @router.post("/repos/{repo_id}/audit")
-async def audit_now(repo_id: int):
+async def audit_now(repo_id: int, admin: dict = Depends(require_admin)):
     try:
         return await auditor.trigger_audit(repo_id)
     except ValueError as exc:
@@ -102,7 +104,7 @@ async def audit_now(repo_id: int):
 
 
 @router.get("/repos/{repo_id}/webhook-info")
-def webhook_info(repo_id: int):
+def webhook_info(repo_id: int, admin: dict = Depends(require_admin)):
     repo = audit_store.get_repo(repo_id)
     if not repo:
         raise HTTPException(status_code=404, detail="Repo not found")
@@ -139,14 +141,14 @@ def finding_detail(finding_id: int):
 
 
 @router.patch("/findings/{finding_id}")
-def patch_finding(finding_id: int, body: FindingPatch):
+def patch_finding(finding_id: int, body: FindingPatch, admin: dict = Depends(require_admin)):
     if not audit_store.update_finding(finding_id, body.status):
         raise HTTPException(status_code=400, detail="invalid status or finding not found")
     return {"ok": True}
 
 
 @router.post("/findings/{finding_id}/fix", status_code=202)
-async def fix_finding(finding_id: int):
+async def fix_finding(finding_id: int, admin: dict = Depends(require_admin)):
     """Kick off an AI-generated fix branch + PR for this finding."""
     import asyncio
     finding = audit_store.get_finding(finding_id)
@@ -170,6 +172,51 @@ def fix_status(fix_id: int):
     if not fix:
         raise HTTPException(status_code=404, detail="Fix not found")
     return fix
+
+
+@router.post("/findings/{finding_id}/issue", status_code=201)
+async def finding_issue(finding_id: int, admin: dict = Depends(require_admin)):
+    """Open a GitHub issue documenting this finding."""
+    finding = audit_store.get_finding(finding_id)
+    if not finding:
+        raise HTTPException(status_code=404, detail="Finding not found")
+    repo = audit_store.get_repo(finding["repo_id"])
+    if not repo:
+        raise HTTPException(status_code=404, detail="Repo not found")
+    if finding.get("issue_url"):
+        return {"ok": True, "issue_url": finding["issue_url"], "existing": True}
+    url = await audit_fix.create_issue(repo, finding)
+    if not url:
+        raise HTTPException(
+            status_code=400,
+            detail="Could not create issue — check the repo's GitHub token "
+                   "(needs repo scope) in Settings → Advanced.")
+    audit_store.set_issue_url(finding_id, url)
+    return {"ok": True, "issue_url": url}
+
+
+@router.post("/fix-batch", status_code=202)
+async def fix_batch(repo_id: int, severity: str | None = None,
+                    source: str | None = None, limit: int = 25,
+                    admin: dict = Depends(require_admin)):
+    """One agent pass + one PR for many open findings on a repo."""
+    import asyncio
+    repo = audit_store.get_repo(repo_id)
+    if not repo:
+        raise HTTPException(status_code=404, detail="Repo not found")
+    findings = audit_store.open_findings_for_repo(
+        repo_id, severity=severity, source=source,
+        limit=min(limit, 30))
+    if not findings:
+        raise HTTPException(status_code=400, detail="No open findings match")
+    running = [f for f in findings if audit_store.fix_running_for_finding(f["id"])]
+    if running:
+        raise HTTPException(
+            status_code=409,
+            detail=f"{len(running)} finding(s) already have a fix running")
+    fix_ids = [audit_store.create_fix(f["id"], repo_id) for f in findings]
+    asyncio.create_task(audit_fix.run_batch(repo, findings, fix_ids))
+    return {"ok": True, "fix_ids": fix_ids, "count": len(findings)}
 
 
 # ---------- jobs / history ----------

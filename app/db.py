@@ -223,3 +223,9 @@ def init_db() -> None:
             tcols = [r["name"] for r in conn.execute(f"PRAGMA table_info({table})")]
             if "user_id" not in tcols:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN user_id INTEGER")
+        pcols = [r["name"] for r in conn.execute("PRAGMA table_info(projects)")]
+        if "is_shared" not in pcols:
+            conn.execute("ALTER TABLE projects ADD COLUMN is_shared INTEGER NOT NULL DEFAULT 0")
+        acols = [r["name"] for r in conn.execute("PRAGMA table_info(audit_findings)")]
+        if "issue_url" not in acols:
+            conn.execute("ALTER TABLE audit_findings ADD COLUMN issue_url TEXT")

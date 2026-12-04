@@ -366,6 +366,29 @@ def latest_fix_for_finding(finding_id: int) -> dict | None:
     return dict(row) if row else None
 
 
+def set_issue_url(finding_id: int, url: str) -> None:
+    with get_db() as conn:
+        conn.execute(
+            "UPDATE audit_findings SET issue_url = ? WHERE id = ?", (url, finding_id))
+
+
+def open_findings_for_repo(repo_id: int, severity: str | None = None,
+                           source: str | None = None,
+                           limit: int = 30) -> list[dict]:
+    clauses, params = ["repo_id = ?", "status = 'open'"], [repo_id]
+    if severity:
+        clauses.append("severity = ?"); params.append(severity)
+    if source:
+        clauses.append("source = ?"); params.append(source)
+    with get_db() as conn:
+        return [dict(r) for r in conn.execute(
+            f"SELECT * FROM audit_findings WHERE {' AND '.join(clauses)} "
+            "ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 "
+            "WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END LIMIT ?",
+            (*params, limit),
+        ).fetchall()]
+
+
 def fix_running_for_finding(finding_id: int) -> bool:
     with get_db() as conn:
         row = conn.execute(

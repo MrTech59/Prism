@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from ..auth import current_user, require_auth, scope_clause
+from ..auth import current_user, conversation_scope, require_auth, scope_clause
 from ..config import get_settings
 from ..db import get_db
 from ..services import auditor, codeexec, documents, mcp_manager, memory, nim, tracking
@@ -377,7 +377,7 @@ def _uid(user: dict) -> int | None:
 
 
 def _conv_exists_for_user(conversation_id: int, user: dict) -> bool:
-    frag, params = scope_clause(user, "user_id")
+    frag, params = conversation_scope(user)
     clauses = [c for c in (frag, "id = ?") if c]
     with get_db() as conn:
         return conn.execute(
@@ -533,3 +533,53 @@ def list_messages(conversation_id: int, limit: int = 100, user: dict = Depends(c
             )
         )
     return out
+
+
+class ForkRequest(BaseModel):
+    message_id: int
+
+
+@router.post("/{conversation_id}/fork")
+def fork_conversation(conversation_id: int, body: ForkRequest,
+                      user: dict = Depends(current_user)):
+    """Copy this conversation up to and including message_id into a new chat."""
+    if not _conv_exists_for_user(conversation_id, user):
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    with get_db() as conn:
+        src = conn.execute(
+            "SELECT title FROM conversations WHERE id = ?", (conversation_id,)
+        ).fetchone()
+        msg = conn.execute(
+            "SELECT id FROM messages WHERE id = ? AND conversation_id = ?",
+            (body.message_id, conversation_id),
+        ).fetchone()
+        if not msg:
+            raise HTTPException(status_code=404, detail="Message not found")
+        cur = conn.execute(
+            "INSERT INTO conversations (title, user_id) VALUES (?, ?)",
+            ((src["title"] or "Chat") + " (fork)", _uid(user)),
+        )
+        new_conv = cur.lastrowid
+        rows = conn.execute(
+            "SELECT id, role, content, model, created_at FROM messages "
+            "WHERE conversation_id = ? AND id <= ? ORDER BY id",
+            (conversation_id, body.message_id),
+        ).fetchall()
+        id_map = {}
+        for r in rows:
+            c = conn.execute(
+                "INSERT INTO messages (conversation_id, role, content, model, created_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (new_conv, r["role"], r["content"], r["model"], r["created_at"]),
+            )
+            id_map[r["id"]] = c.lastrowid
+        for old_mid, new_mid in id_map.items():
+            atts = conn.execute(
+                "SELECT attachment_id FROM message_attachments WHERE message_id = ?",
+                (old_mid,),
+            ).fetchall()
+            for a in atts:
+                conn.execute(
+                    "INSERT OR IGNORE INTO message_attachments (message_id, attachment_id) "
+                    "VALUES (?, ?)", (new_mid, a["attachment_id"]))
+    return {"id": new_conv}

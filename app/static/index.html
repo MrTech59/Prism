@@ -38,6 +38,8 @@
   .proj-header { padding: 10px 10px 4px; font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; display: flex; align-items: center; gap: 6px; }
   .proj-header .proj-del { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 11px; padding: 0 4px; }
   .proj-header .proj-del:hover { color: #c0392b; }
+  .proj-header .proj-share { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 11px; padding: 0 4px; }
+  .proj-header .proj-share:hover { color: var(--text); }
   .assign-menu { position: fixed; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 4px; z-index: 30; box-shadow: 0 8px 24px rgba(0,0,0,.5); min-width: 140px; }
   .assign-menu button { display: block; width: 100%; background: none; border: none; color: var(--text); text-align: left; padding: 6px 10px; border-radius: 6px; cursor: pointer; font-size: 13px; }
   .assign-menu button:hover { background: #2a2a2a; }
@@ -474,6 +476,9 @@
         <button class="set-btn" id="user-add">Add</button>
       </div>
       <div id="user-status" class="set-hint"></div>
+      <label class="set-row" style="margin-top:10px" title="When off, only admins can create accounts">
+        <input type="checkbox" id="reg-open"> Allow new account registration
+      </label>
     </div>
     </div>
     <div class="set-page hidden" id="page-advanced">
@@ -537,7 +542,7 @@
     </div>
     <div id="audit-pages">
       <div class="set-page" id="apage-repos">
-        <div class="repo-add">
+        <div class="repo-add admin-only">
           <input id="audit-repo-url" class="url" placeholder="https://github.com/owner/repo">
           <select id="audit-repo-interval" title="Scan interval">
             <option value="1">every 1h</option><option value="6">every 6h</option>
@@ -547,7 +552,7 @@
           <input id="audit-repo-token" type="password" placeholder="token (private repo, optional)" style="width:180px">
           <button class="audit-mini primary" id="audit-repo-add">Add</button>
         </div>
-        <div class="set-hint" style="margin-bottom:10px">Public repos work without a token. Add a GitHub PAT in Settings → Advanced for private repos and fewer rate limits. Webhooks: POST /audit/webhook (HMAC-signed); polling runs automatically as fallback.</div>
+        <div class="set-hint admin-only" style="margin-bottom:10px">Public repos work without a token. Add a GitHub PAT in Settings → Advanced for private repos and fewer rate limits. Webhooks: POST /audit/webhook (HMAC-signed); polling runs automatically as fallback.</div>
         <div id="audit-repo-list"></div>
       </div>
       <div class="set-page hidden" id="apage-findings">
@@ -556,6 +561,7 @@
           <select id="af-status"><option value="">all statuses</option><option>open</option><option>acknowledged</option><option>resolved</option><option>false_positive</option></select>
           <select id="af-repo"><option value="">all repos</option></select>
           <input id="af-q" placeholder="search title/file/CVE" style="flex:1;min-width:120px">
+          <button class="audit-mini admin-only" id="af-batch" title="One AI pass + one PR for all matching open findings">⚒ Batch fix</button>
           <button class="audit-mini" id="af-refresh">Refresh</button>
         </div>
         <div id="audit-finding-list"></div>
@@ -658,6 +664,8 @@ const ICONS = {
   mic: '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/>',
   pencil: '<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/>',
   refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+  copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+  fork: '<circle cx="12" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><path d="M18 9v2a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3V9"/><path d="M12 12v3"/>',
 };
 function svgIcon(name, size = 15) {
   return `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
@@ -896,24 +904,29 @@ function renderConvList() {
     div.className = 'conv' + (c.id === state.activeId ? ' active' : '');
     div.innerHTML = `<span style="padding-right:46px;display:block;overflow:hidden;text-overflow:ellipsis">${c.title}</span>`;
     div.onclick = () => openConversation(c.id);
-    const btn = document.createElement('button');
-    btn.className = 'conv-assign';
-    btn.textContent = '📁';
-    btn.title = 'Move to project';
-    btn.onclick = (e) => { e.stopPropagation(); showAssignMenu(e.clientX, e.clientY, c.id); };
-    div.appendChild(btn);
-    const del = document.createElement('button');
-    del.className = 'conv-del';
-    del.textContent = '✕';
-    del.title = 'Delete chat';
-    del.onclick = async (e) => {
-      e.stopPropagation();
-      if (!confirm(`Delete "${c.title}"? This cannot be undone.`)) return;
-      await api(`/conversations/${c.id}`, { method: 'DELETE' });
-      if (c.id === state.activeId) { state.activeId = null; showEmpty(); }
-      loadConversations();
-    };
-    div.appendChild(del);
+    const canManage = state.isAdmin || c.user_id === state.userId || c.user_id == null;
+    if (canManage) {
+      const btn = document.createElement('button');
+      btn.className = 'conv-assign';
+      btn.textContent = '📁';
+      btn.title = 'Move to project';
+      btn.onclick = (e) => { e.stopPropagation(); showAssignMenu(e.clientX, e.clientY, c.id); };
+      div.appendChild(btn);
+    }
+    if (state.isAdmin || c.user_id === state.userId || c.user_id == null) {
+      const del = document.createElement('button');
+      del.className = 'conv-del';
+      del.textContent = '✕';
+      del.title = 'Delete chat';
+      del.onclick = async (e) => {
+        e.stopPropagation();
+        if (!confirm(`Delete "${c.title}"? This cannot be undone.`)) return;
+        await api(`/conversations/${c.id}`, { method: 'DELETE' });
+        if (c.id === state.activeId) { state.activeId = null; showEmpty(); }
+        loadConversations();
+      };
+      div.appendChild(del);
+    }
     return div;
   };
   const byProject = {};
@@ -926,16 +939,30 @@ function renderConvList() {
     const hdr = document.createElement('div');
     hdr.className = 'proj-header';
     hdr.innerHTML = `📁 ${p.name} <span style="font-weight:400">(${convs.length})</span>`;
-    const del = document.createElement('button');
-    del.className = 'proj-del';
-    del.textContent = '✕';
-    del.title = 'Delete project (chats become unfiled)';
-    del.onclick = async () => {
-      if (!confirm(`Delete project "${p.name}"? Chats stay, just unfiled.`)) return;
-      await api(`/projects/${p.id}`, { method: 'DELETE' });
-      loadConversations();
-    };
-    hdr.appendChild(del);
+    const canManage = state.isAdmin || p.user_id === state.userId;
+    if (canManage) {
+      const sh = document.createElement('button');
+      sh.className = 'proj-share';
+      sh.textContent = p.is_shared ? '🌐' : '🔒';
+      sh.title = p.is_shared ? 'Shared with everyone — click to make private' : 'Private — click to share with all users';
+      sh.onclick = async () => {
+        await api(`/projects/${p.id}`, { method: 'PATCH', body: JSON.stringify({ is_shared: !p.is_shared }) });
+        loadConversations();
+      };
+      hdr.appendChild(sh);
+    }
+    if (canManage) {
+      const del = document.createElement('button');
+      del.className = 'proj-del';
+      del.textContent = '✕';
+      del.title = 'Delete project (chats become unfiled)';
+      del.onclick = async () => {
+        if (!confirm(`Delete project "${p.name}"? Chats stay, just unfiled.`)) return;
+        await api(`/projects/${p.id}`, { method: 'DELETE' });
+        loadConversations();
+      };
+      hdr.appendChild(del);
+    }
     list.appendChild(hdr);
     for (const c of convs) list.appendChild(convDiv(c));
     delete byProject[p.id];
@@ -1137,6 +1164,34 @@ function addMessageEl(role, content, idSuffix = '', attachments = [], msgId = nu
     btn.innerHTML = svgIcon('pencil', 13) + ' Edit';
     btn.onclick = () => openEdit(msgId, content);
     bubble.appendChild(btn);
+  }
+  if (content) {
+    const copyBtn = document.createElement('button');
+    copyBtn.className = 'msg-action';
+    copyBtn.innerHTML = svgIcon('copy', 13) + ' Copy';
+    copyBtn.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(content);
+        copyBtn.innerHTML = svgIcon('copy', 13) + ' Copied';
+        setTimeout(() => { copyBtn.innerHTML = svgIcon('copy', 13) + ' Copy'; }, 1500);
+      } catch (e) { /* clipboard unavailable */ }
+    };
+    bubble.appendChild(copyBtn);
+  }
+  if (msgId != null && state.activeId) {
+    const forkBtn = document.createElement('button');
+    forkBtn.className = 'msg-action';
+    forkBtn.innerHTML = svgIcon('fork', 13) + ' Fork';
+    forkBtn.onclick = async () => {
+      try {
+        const r = await (await api(`/chat/${state.activeId}/fork`, {
+          method: 'POST', body: JSON.stringify({ message_id: msgId }),
+        })).json();
+        await loadConversations();
+        await openConversation(r.id);
+      } catch (e) { alert(`Fork failed: ${e.message}`); }
+    };
+    bubble.appendChild(forkBtn);
   }
   msg.appendChild(avatar);
   msg.appendChild(bubble);
@@ -1832,6 +1887,7 @@ $('settings-save-all').onclick = async () => {
     if ($('github-token').value.trim()) body.github_token = $('github-token').value.trim();
     if ($('github-webhook-secret').value.trim()) body.github_webhook_secret = $('github-webhook-secret').value.trim();
     body.audit_enabled = $('audit-enabled').checked;
+    body.registration_open = $('reg-open').checked;
     if ($('auth-token').value.trim()) {
       if ($('auth-token').value.trim().length < 8) { alert('Password must be at least 8 characters'); btn.textContent = 'Save all'; btn.disabled = false; return; }
       body.api_token = $('auth-token').value.trim();
@@ -1891,6 +1947,7 @@ async function loadSettingsPanel() {
     $('github-token').value = '';
     $('github-webhook-secret').value = '';
     $('audit-enabled').checked = s.audit_enabled !== false;
+    $('reg-open').checked = s.registration_open !== false;
     $('app-version').textContent = s.app_version || 'unknown';
     if (s.code_exec_backend === 'docker') loadDockerImages();
     loadMcpPanel();
@@ -2560,7 +2617,7 @@ function renderAuditRepos() {
         <span class="repo-name">${r.owner}/${r.name}</span>
         <span class="val-badge">${r.status}</span>
         ${r.enabled ? '' : '<span class="val-badge val-false_positive">paused</span>'}
-        <span class="repo-actions">
+        <span class="repo-actions admin-only">
           <button class="audit-mini primary" data-act="audit">Audit now</button>
           <button class="audit-mini" data-act="toggle">${r.enabled ? 'Pause' : 'Resume'}</button>
           <button class="audit-mini danger" data-act="del">Delete</button>
@@ -2649,15 +2706,17 @@ function renderAuditFindings(findings) {
     card.innerHTML = `
       <div class="f-title">${sevBadge(f.severity)} ${valBadge(f.validation_status)} <span style="font-weight:400;color:var(--muted)">${f.status}</span> ${f.title}</div>
       <div class="f-meta">${repo ? repo.owner + '/' + repo.name : 'repo #' + f.repo_id} · ${loc} · ${f.source} · conf ${f.confidence}% ${f.cwe ? '· ' + f.cwe : ''} ${f.cve ? '· ' + f.cve : ''} · seen ${f.last_seen.slice(0, 10)}</div>
-      <div class="f-actions">
+      ${state.isAdmin ? `<div class="f-actions admin-only">
         ${f.status !== 'acknowledged' ? '<button class="audit-mini" data-st="acknowledged">Ack</button>' : ''}
         ${f.status !== 'resolved' ? '<button class="audit-mini" data-st="resolved">Resolve</button>' : ''}
         ${f.status !== 'false_positive' ? '<button class="audit-mini danger" data-st="false_positive">False positive</button>' : ''}
         ${f.status !== 'open' ? '<button class="audit-mini" data-st="open">Reopen</button>' : ''}
         <button class="audit-mini" data-fix="${f.id}" ${f.fix_status === 'running' ? 'disabled' : ''}>${f.fix_status === 'running' ? 'Fixing…' : '⚒ Fix with AI'}</button>
+        <button class="audit-mini" data-issue="${f.id}" ${f.issue_url ? 'disabled' : ''}>${f.issue_url ? 'Issue filed' : 'File issue'}</button>
         ${f.fix_pr_url ? `<a class="audit-mini primary" href="${f.fix_pr_url}" target="_blank" style="text-decoration:none">${f.fix_status === 'done' ? 'View PR ↗' : 'Fix branch ↗'}</a>` : ''}
+        ${f.issue_url ? `<a class="audit-mini" href="${f.issue_url}" target="_blank" style="text-decoration:none">Issue ↗</a>` : ''}
         ${f.fix_status === 'failed' ? '<span class="set-hint">last fix attempt failed</span>' : ''}
-      </div>
+      </div>` : ''}
       <details><summary>Evidence & remediation</summary>
         ${f.explanation ? `<div style="margin:6px 0">${f.explanation}</div>` : ''}
         ${f.prerequisites ? `<div style="margin:6px 0;color:var(--muted)">Prerequisites: ${f.prerequisites}</div>` : ''}
@@ -2684,6 +2743,17 @@ function renderAuditFindings(findings) {
         alert(`Fix failed to start: ${e.message}`);
       }
     };
+    const issueBtn = card.querySelector('[data-issue]');
+    if (issueBtn) issueBtn.onclick = async () => {
+      issueBtn.disabled = true;
+      try {
+        const r = await (await api(`/audit/findings/${f.id}/issue`, { method: 'POST' })).json();
+        if (r.issue_url) { issueBtn.textContent = 'Issue filed'; loadAuditFindings(); }
+      } catch (e) {
+        issueBtn.disabled = false;
+        alert(`Issue failed: ${e.message}`);
+      }
+    };
     el.appendChild(card);
   }
 }
@@ -2700,6 +2770,17 @@ async function pollAuditFix(fixId) {
   }
   loadAuditFindings();
 }
+$('af-batch').onclick = async () => {
+  if (!$('af-repo').value) { alert('Select a repository first — batch fixes run per-repo.'); return; }
+  const p = new URLSearchParams({ repo_id: $('af-repo').value, limit: '25' });
+  if ($('af-sev').value) p.set('severity', $('af-sev').value);
+  if (!confirm('Run one AI pass + open ONE PR covering all matching open findings? This can take several minutes.')) return;
+  try {
+    const r = await (await api('/audit/fix-batch?' + p, { method: 'POST' })).json();
+    alert(`Batch fix queued for ${r.count} finding(s)`);
+    if (r.fix_ids?.length) pollAuditFix(r.fix_ids[0]);
+  } catch (e) { alert(`Batch fix failed: ${e.message}`); }
+};
 $('af-refresh').onclick = loadAuditFindings;
 $('af-sev').onchange = loadAuditFindings;
 $('af-status').onchange = loadAuditFindings;
@@ -2793,9 +2874,12 @@ async function applyRole() {
     state.isAdmin = u.role === 'admin';
     $('conn-status').textContent = state.isAdmin ? 'Connected (admin)' : `Connected as ${state.username}`;
     if (!state.isAdmin) {
-      $('audit-btn').classList.add('hidden');
       $('settings-btn').classList.add('hidden');
+    } else {
+      $('settings-btn').classList.remove('hidden');
     }
+    document.querySelectorAll('.admin-only').forEach(el =>
+      el.classList.toggle('hidden', !state.isAdmin));
   } catch (e) { /* non-fatal */ }
 }
 

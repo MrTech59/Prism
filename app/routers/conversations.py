@@ -1,14 +1,14 @@
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from ..auth import current_user, require_auth, scope_clause
+from ..auth import current_user, conversation_scope, require_auth
 from ..db import get_db
 
 router = APIRouter(prefix="/conversations", tags=["conversations"], dependencies=[Depends(require_auth)])
 
 
 def _scoped(user: dict) -> tuple[str, list]:
-    frag, params = scope_clause(user, "user_id")
+    frag, params = conversation_scope(user)
     return ("WHERE " + frag) if frag else "", params
 
 
@@ -18,6 +18,7 @@ class ConversationOut(BaseModel):
     created_at: str
     updated_at: str
     project_id: int | None = None
+    user_id: int | None = None
 
 
 class ConversationUpdate(BaseModel):
@@ -30,7 +31,7 @@ def search_messages(q: str = "", limit: int = 50, user: dict = Depends(current_u
     q = q.strip()
     if len(q) < 2:
         return {"results": []}
-    frag, params = scope_clause(user, "c.user_id")
+    frag, params = conversation_scope(user)
     pat = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
     where = "m.content LIKE ? ESCAPE '\\'"
     args: list = [pat]
@@ -74,7 +75,7 @@ def list_conversations(limit: int = 50, offset: int = 0, user: dict = Depends(cu
     where, params = _scoped(user)
     with get_db() as conn:
         rows = conn.execute(
-            f"SELECT id, title, created_at, updated_at, project_id FROM conversations {where} "
+            f"SELECT id, title, created_at, updated_at, project_id, user_id FROM conversations {where} "
             "ORDER BY updated_at DESC LIMIT ? OFFSET ?",
             (*params, limit, offset),
         ).fetchall()
@@ -88,14 +89,14 @@ def create_conversation(user: dict = Depends(current_user)):
         cur = conn.execute(
             "INSERT INTO conversations (title, user_id) VALUES ('New chat', ?)", (uid,))
         row = conn.execute(
-            "SELECT id, title, created_at, updated_at, project_id FROM conversations WHERE id = ?",
+            "SELECT id, title, created_at, updated_at, project_id, user_id FROM conversations WHERE id = ?",
             (cur.lastrowid,),
         ).fetchone()
     return dict(row)
 
 
 def _get_owned(conversation_id: int, user: dict):
-    frag, params = scope_clause(user, "user_id")
+    frag, params = conversation_scope(user)
     clauses = [c for c in (frag, "id = ?") if c]
     with get_db() as conn:
         row = conn.execute(
@@ -113,9 +114,17 @@ def get_conversation(conversation_id: int, user: dict = Depends(current_user)):
     return _get_owned(conversation_id, user)
 
 
+def _require_owner(row: dict, user: dict) -> None:
+    """Shared-project conversations are read/chat for everyone but
+    rename/delete stay with the owner (or admin)."""
+    if user.get("role") != "admin" and row.get("user_id") != user.get("id"):
+        raise HTTPException(status_code=403, detail="Only the owner can modify this chat")
+
+
 @router.patch("/{conversation_id}", response_model=ConversationOut)
 def rename_conversation(conversation_id: int, body: ConversationUpdate, user: dict = Depends(current_user)):
-    _get_owned(conversation_id, user)
+    row = _get_owned(conversation_id, user)
+    _require_owner(row, user)
     with get_db() as conn:
         conn.execute(
             "UPDATE conversations SET title = ? WHERE id = ?", (body.title, conversation_id)
@@ -125,6 +134,7 @@ def rename_conversation(conversation_id: int, body: ConversationUpdate, user: di
 
 @router.delete("/{conversation_id}", status_code=204)
 def delete_conversation(conversation_id: int, user: dict = Depends(current_user)):
-    _get_owned(conversation_id, user)
+    row = _get_owned(conversation_id, user)
+    _require_owner(row, user)
     with get_db() as conn:
         conn.execute("DELETE FROM conversations WHERE id = ?", (conversation_id,))

@@ -93,3 +93,15 @@ def scope_clause(user: dict, column: str = "user_id") -> tuple[str, list]:
 
 def owns(row_user_id, user: dict) -> bool:
     return user.get("role") == "admin" or row_user_id == user.get("id")
+
+
+def conversation_scope(user: dict) -> tuple[str, list]:
+    """Visibility scope for conversations.
+
+    Regular users see their own chats plus chats filed under shared
+    projects. Admins see everything.
+    """
+    if user.get("role") == "admin":
+        return "", []
+    return ("(user_id = ? OR project_id IN "
+            "(SELECT id FROM projects WHERE is_shared = 1))"), [user["id"]]

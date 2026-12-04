@@ -168,8 +168,15 @@ def test_admin_routes_forbidden_for_users():
     with _client() as c:
         u = _register(c, "pleb")["token"]  # first user -> admin actually; make second
         u2 = _register(c, "pleb2")["token"]
-        for path in ("/audit/repos", "/mcp/servers", "/workspace/files"):
+        for path in ("/mcp/servers", "/workspace/files"):
             assert c.get(path, headers=_h(u2)).status_code == 403, path
+        # audit reads are open to users; mutations stay admin-only
+        assert c.get("/audit/repos", headers=_h(u2)).status_code == 200
+        assert c.get("/audit/findings", headers=_h(u2)).status_code == 200
+        assert c.post("/audit/repos", headers=_h(u2),
+                      json={"repo_url": "https://github.com/a/b"}).status_code == 403
+        assert c.post("/audit/fix-batch?repo_id=1", headers=_h(u2)).status_code == 403
+        assert c.post("/audit/findings/1/issue", headers=_h(u2)).status_code == 403
         # settings PUT forbidden, GET allowed
         assert c.put("/settings", headers=_h(u2),
                      json={"primary_model": "x"}).status_code == 403
@@ -240,3 +247,60 @@ def test_fix_endpoints_404_and_lifecycle():
         _register(c, "fixuser")
         u2 = c.post("/auth/login", json={"username": "fixuser", "password": "password123"}).json()["token"]
         assert c.post("/audit/findings/1/fix", headers=_h(u2)).status_code == 403
+
+
+def test_fork_conversation():
+    _clean()
+    with _client() as c:
+        tok = _register(c, "forker")["token"]
+        cid = c.post("/conversations", headers=_h(tok)).json()["id"]
+        m1 = _add_message(cid, "user", "first question")
+        _add_message(cid, "assistant", "first answer")
+        m3 = _add_message(cid, "user", "second question")
+
+        r = c.post(f"/chat/{cid}/fork", headers=_h(tok),
+                   json={"message_id": m1}).json()
+        new_id = r["id"]
+        msgs = c.get(f"/chat/{new_id}/messages", headers=_h(tok)).json()
+        assert len(msgs) == 1 and msgs[0]["content"] == "first question"
+        # forking at the last message copies everything
+        r2 = c.post(f"/chat/{cid}/fork", headers=_h(tok),
+                    json={"message_id": m3}).json()
+        assert len(c.get(f"/chat/{r2['id']}/messages", headers=_h(tok)).json()) == 3
+        # message from another conv can't be forked
+        other = c.post("/conversations", headers=_h(tok)).json()["id"]
+        mo = _add_message(other, "user", "unrelated")
+        assert c.post(f"/chat/{cid}/fork", headers=_h(tok),
+                      json={"message_id": mo}).status_code == 404
+
+
+def test_shared_project_visibility():
+    _clean()
+    with _client() as c:
+        a = _register(c, "ownerA")["token"]  # admin? first user is admin — use second
+        _register(c, "ownerB")
+        b_tok = c.post("/auth/login", json={"username": "ownerB", "password": "password123"}).json()["token"]
+        # B creates a project and shares it
+        pid = c.post("/projects", headers=_h(b_tok), json={"name": "team"}).json()["id"]
+        assert c.patch(f"/projects/{pid}", headers=_h(b_tok),
+                       json={"is_shared": True}).status_code == 200
+        cid = c.post("/conversations", headers=_h(b_tok)).json()["id"]
+        assert c.post("/projects/assign", headers=_h(b_tok),
+                      json={"conversation_id": cid, "project_id": pid}).status_code == 200
+
+        # A (admin) sees it; a regular third user sees it too
+        _register(c, "viewerC")
+        c_tok = c.post("/auth/login", json={"username": "viewerC", "password": "password123"}).json()["token"]
+        convs = c.get("/conversations", headers=_h(c_tok)).json()
+        assert any(x["id"] == cid for x in convs)
+        projs = c.get("/projects", headers=_h(c_tok)).json()["projects"]
+        assert any(p["id"] == pid and p["is_shared"] for p in projs)
+        # C can read messages but cannot delete the chat or the project
+        assert c.get(f"/chat/{cid}/messages", headers=_h(c_tok)).status_code == 200
+        assert c.delete(f"/conversations/{cid}", headers=_h(c_tok)).status_code == 403
+        assert c.delete(f"/projects/{pid}", headers=_h(c_tok)).status_code == 404
+        # unshare hides it again
+        assert c.patch(f"/projects/{pid}", headers=_h(b_tok),
+                       json={"is_shared": False}).status_code == 200
+        convs2 = c.get("/conversations", headers=_h(c_tok)).json()
+        assert all(x["id"] != cid for x in convs2)

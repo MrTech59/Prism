@@ -158,6 +158,52 @@ async def _agent_patch(repo: dict, finding: dict) -> tuple[set, str]:
     return touched, summary[:500]
 
 
+async def _github_api(repo: dict, method: str, path: str,
+                      payload: dict | None = None) -> dict | None:
+    """Minimal GitHub REST call. Returns parsed JSON or None."""
+    parsed = audit_git.parse_repo_url(repo["repo_url"])
+    token = repo.get("github_token") or get_app_setting("github_token")
+    if not parsed or not token:
+        return None
+    owner, name = parsed
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            r = await client.request(
+                method,
+                f"https://api.github.com/repos/{owner}/{name}{path}",
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "Accept": "application/vnd.github+json",
+                },
+                json=payload,
+            )
+        if r.status_code in (200, 201):
+            return r.json()
+        log.warning("GitHub API %s %s failed (%s): %s",
+                    method, path, r.status_code, r.text[:200])
+    except Exception as exc:  # noqa: BLE001
+        log.warning("GitHub API error: %r", exc)
+    return None
+
+
+async def create_issue(repo: dict, finding: dict) -> str | None:
+    """Open a GitHub issue for a finding. Returns issue html_url or None."""
+    data = await _github_api(repo, "POST", "/issues", {
+        "title": f"[Security] {finding.get('title', 'audit finding')[:180]}",
+        "body": (
+            f"**Severity:** {finding.get('severity')}\n"
+            f"**Source:** {finding.get('source')}\n"
+            f"**Location:** {finding.get('file_path')}:{finding.get('start_line')}\n"
+            f"**CWE:** {finding.get('cwe') or '—'}  **CVE:** {finding.get('cve') or '—'}\n\n"
+            f"{finding.get('explanation') or ''}\n\n"
+            f"**Remediation:** {finding.get('remediation') or '—'}\n\n"
+            f"{(finding.get('code_evidence') or '')[:3000]}\n\n"
+            "_Opened by Prism Security Auditor._"
+        )[:60000],
+    })
+    return data.get("html_url") if data else None
+
+
 async def _push_branch(repo: dict, branch: str) -> None:
     """Push the fix branch. Falls back to an explicit token URL when the
     stored remote has no credentials."""
@@ -209,30 +255,63 @@ async def _create_pr(repo: dict, branch: str, base: str,
 async def run_fix(fix_id: int, repo: dict, finding: dict) -> None:
     """Background entrypoint — always finishes the audit_fixes row."""
     try:
-        await _attempt(fix_id, repo, finding)
+        await _attempt(repo, finding, f"prism/fix-{finding['id']}",
+                       [(fix_id, finding)])
     except Exception as exc:  # noqa: BLE001
         log.exception("audit fix %s failed", fix_id)
         audit_store.finish_fix(fix_id, "failed", error=str(exc)[:400])
 
 
-async def _attempt(fix_id: int, repo: dict, finding: dict) -> None:
+async def run_batch(repo: dict, findings: list[dict], fix_ids: list[int]) -> None:
+    """One agent pass + one branch/PR covering many findings."""
+    pairs = list(zip(fix_ids, findings))
+    try:
+        synthetic = {
+            "id": 0,
+            "title": f"Batch security fixes ({len(findings)} findings)",
+            "source": "batch",
+            "severity": "high",
+            "file_path": None,
+            "start_line": None,
+            "code_evidence": "\n".join(
+                f"- {f.get('title')} @ {f.get('file_path')}:{f.get('start_line')}\n"
+                f"  {(f.get('code_evidence') or '')[:400]}"
+                for f in findings)[:12000],
+            "remediation": "\n".join(
+                (f.get("remediation") or "")[:200] for f in findings)[:4000],
+        }
+        await _attempt(repo, synthetic,
+                       f"prism/fix-batch-{int(time.time()) % 1000000}", pairs)
+    except Exception as exc:  # noqa: BLE001
+        log.exception("audit batch fix failed")
+        for fix_id in fix_ids:
+            audit_store.finish_fix(fix_id, "failed", error=str(exc)[:400])
+
+
+async def _attempt(repo: dict, finding: dict, branch: str,
+                   fix_rows: list[tuple[int, dict]]) -> None:
+    """Shared core: agent patch → commit → push → PR → finish rows.
+
+    `finding` drives the agent prompt (may be a synthetic batch finding);
+    `fix_rows` are the (fix_id, real_finding) pairs to mark done.
+    """
     await audit_git.ensure_clone(repo)
     base = repo.get("default_branch") or "main"
     await audit_git._git(repo, "fetch", "--quiet", "origin", base)
     _, sha = await audit_git._git(repo, "rev-parse", f"origin/{base}")
     await audit_git.checkout(repo, sha.strip())
 
-    branch = f"prism/fix-{finding['id']}"
     code, _ = await audit_git._git(repo, "checkout", "-b", branch, check=False)
     if code != 0:
-        branch = f"prism/fix-{finding['id']}-{int(time.time()) % 100000}"
+        branch = f"{branch}-{int(time.time()) % 100000}"
         await audit_git._git(repo, "checkout", "-b", branch)
 
     touched, summary = await _agent_patch(repo, finding)
     if not touched:
-        audit_store.finish_fix(
-            fix_id, "failed",
-            error="The agent finished without modifying any files.")
+        for fix_id, _ in fix_rows:
+            audit_store.finish_fix(
+                fix_id, "failed",
+                error="The agent finished without modifying any files.")
         return
 
     code, status_out = await audit_git._git(
@@ -240,17 +319,18 @@ async def _attempt(fix_id: int, repo: dict, finding: dict) -> None:
     dirty = {l[3:].strip().strip('"') for l in status_out.splitlines() if l.strip()}
     to_add = sorted(p for p in touched if p in dirty or any(
         d == p or d.startswith(p + "/") for d in dirty))
-    # untracked new files show as '?? path' — porcelain format covers them
     if not to_add:
         to_add = sorted(dirty)
     if not to_add:
-        audit_store.finish_fix(fix_id, "failed", error="No changes to commit.")
+        for fix_id, _ in fix_rows:
+            audit_store.finish_fix(fix_id, "failed", error="No changes to commit.")
         return
 
     safe = [p for p in to_add
             if p and ".." not in p.split("/") and not p.startswith("/")]
     if not safe:
-        audit_store.finish_fix(fix_id, "failed", error="Refusing unsafe paths.")
+        for fix_id, _ in fix_rows:
+            audit_store.finish_fix(fix_id, "failed", error="Refusing unsafe paths.")
         return
     await audit_git._git(repo, "add", "--", *safe)
     msg = f"fix(security): {finding.get('title', 'audit finding')[:70]}"
@@ -259,21 +339,35 @@ async def _attempt(fix_id: int, repo: dict, finding: dict) -> None:
         "commit", "-m", msg)
     await _push_branch(repo, branch)
 
+    if len(fix_rows) == 1:
+        _, real = fix_rows[0]
+        pr_title = f"[Prism] {real.get('title', 'security fix')[:120]}"
+        pr_body = (
+            f"AI-generated fix for audit finding #{real['id']}.\n\n"
+            f"**Finding:** {real.get('title')}\n"
+            f"**Severity:** {real.get('severity')}\n"
+            f"**Location:** {real.get('file_path')}:{real.get('start_line')}\n\n"
+            f"{summary or '(no summary)'}\n\n"
+            "_Opened automatically by Prism Security Auditor — please review carefully._")
+    else:
+        pr_title = f"[Prism] Batch security fixes ({len(fix_rows)} findings)"
+        listing = "\n".join(
+            f"- #{fid}: {f.get('title')} ({f.get('severity')}, "
+            f"{f.get('file_path')}:{f.get('start_line')})"
+            for fid, f in fix_rows)
+        pr_body = (
+            f"AI-generated fixes for {len(fix_rows)} audit findings.\n\n"
+            f"{listing}\n\n{summary or '(no summary)'}\n\n"
+            "_Opened automatically by Prism Security Auditor — please review carefully._")
+
     parsed = audit_git.parse_repo_url(repo["repo_url"])
-    pr_url = await _create_pr(
-        repo, branch, base,
-        f"[Prism] {finding.get('title', 'security fix')[:120]}",
-        f"AI-generated fix for audit finding #{finding['id']}.\n\n"
-        f"**Finding:** {finding.get('title')}\n"
-        f"**Severity:** {finding.get('severity')}\n"
-        f"**Location:** {finding.get('file_path')}:{finding.get('start_line')}\n\n"
-        f"{summary or '(no summary)'}\n\n"
-        "_Opened automatically by Prism Security Auditor — please review carefully._",
-    )
+    pr_url = await _create_pr(repo, branch, base, pr_title, pr_body[:4000])
     if not pr_url and parsed:
         owner, name = parsed
         pr_url = (f"https://github.com/{owner}/{name}/compare/"
                   f"{base}...{branch}?expand=1")
-    audit_store.finish_fix(
-        fix_id, "done", branch=branch, pr_url=pr_url, summary=summary)
-    log.info("audit fix %s done: branch=%s pr=%s", fix_id, branch, pr_url)
+    for fix_id, _ in fix_rows:
+        audit_store.finish_fix(
+            fix_id, "done", branch=branch, pr_url=pr_url, summary=summary)
+    log.info("audit fix done: branch=%s pr=%s findings=%d",
+             branch, pr_url, len(fix_rows))
