@@ -655,12 +655,24 @@ function showLogin() {
 $('login-btn').onclick = async () => {
   state.token = $('token-input').value.trim();
   try {
-    await api('/chat/models');
+    const res = await fetch('/chat/models', {
+      headers: { 'Authorization': `Bearer ${state.token}` },
+    });
+    if (res.status === 401) {
+      alert('Invalid token — the password was rejected by the server.');
+      return;
+    }
+    if (!res.ok) {
+      alert(`Server error ${res.status}: ${(await res.text()).slice(0, 200)}`);
+      return;
+    }
     localStorage.setItem('ai_token', state.token);
     $('login-overlay').classList.add('hidden');
     $('conn-status').textContent = 'Connected';
     boot();
-  } catch { alert('Invalid token or server unreachable'); }
+  } catch (e) {
+    alert(`Cannot reach the server: ${e.message}\n\nCheck the URL and that the ai-server service is running.`);
+  }
 };
 $('token-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('login-btn').click(); });
 
