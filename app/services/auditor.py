@@ -453,16 +453,30 @@ async def handle_tool(name: str, args: dict) -> dict:
         if name == "audit_findings":
             repo_id = int(args.get("repo_id") or 0) or None
             sev = args.get("severity")
+            sev = sev if sev in audit_store.SEVERITIES else None
+            status = args.get("status")
             findings = audit_store.list_findings(
-                repo_id=repo_id, severity=sev if sev in audit_store.SEVERITIES else None,
-                status=args.get("status"), limit=30)
+                repo_id=repo_id, severity=sev, status=status, limit=30)
             if not findings:
                 return {"ok": True, "content": "No matching findings."}
+            total = audit_store.count_findings(repo_id=repo_id, severity=sev, status=status)
             lines = []
             for f in findings:
                 loc = f"{f.get('file_path')}:{f.get('start_line')}" if f.get("file_path") else (f.get("cve") or "")
                 lines.append(f"[{f['severity'].upper()}/{f['validation_status']}] {f['title'][:100]} ({loc})")
-            return {"ok": True, "content": "\n".join(lines[:30])}
+            content = "\n".join(lines)
+            if total > len(findings):
+                params = []
+                if repo_id:
+                    params.append(f"repo={repo_id}")
+                if sev:
+                    params.append(f"severity={sev}")
+                if status:
+                    params.append(f"status={status}")
+                link = "/#/security?tab=findings" + ("&" + "&".join(params) if params else "")
+                content += (f"\n\nShowing {len(findings)} of {total} findings. "
+                            f"Full interactive list (filterable, with evidence): {link}")
+            return {"ok": True, "content": content}
         if name == "audit_status":
             jobs = audit_store.list_jobs(limit=10)
             if not jobs:
@@ -481,7 +495,7 @@ TOOL_DEFS = [
         "parameters": {"type": "object", "properties": {}}}},
     {"type": "function", "function": {
         "name": "audit_findings",
-        "description": "List security findings from audits. Filter by repo_id, severity (critical|high|medium|low|info), status (open|acknowledged|resolved|false_positive).",
+        "description": "List security findings from audits. Filter by repo_id, severity (critical|high|medium|low|info), status (open|acknowledged|resolved|false_positive). Results are capped at 30; when truncated the response includes a dashboard link — always share that link with the user so they can see the full list.",
         "parameters": {"type": "object", "properties": {
             "repo_id": {"type": "integer"},
             "severity": {"type": "string"},

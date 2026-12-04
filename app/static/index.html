@@ -2412,11 +2412,46 @@ async function loadAuditHistory() {
 $('ah-repo').onchange = loadAuditHistory;
 
 // ---------- overlay wiring ----------
-$('audit-btn').onclick = () => {
+function openAuditOverlay(tab, params) {
   $('audit-overlay').classList.remove('hidden');
+  if (tab) {
+    document.querySelectorAll('.audit-tabs .set-tab').forEach(b =>
+      b.classList.toggle('active', b.dataset.apage === tab));
+    document.querySelectorAll('#audit-pages .set-page').forEach(p =>
+      p.classList.toggle('hidden', p.id !== 'apage-' + tab));
+  }
   loadAuditRepos();
-  loadAuditFindings();
+  if (tab === 'findings') {
+    // wait for repo options to populate before applying filters
+    setTimeout(() => {
+      if (params.repo) $('af-repo').value = params.repo;
+      if (params.severity) $('af-sev').value = params.severity;
+      if (params.status) $('af-status').value = params.status;
+      if (params.q) $('af-q').value = params.q;
+      loadAuditFindings();
+    }, 300);
+  } else {
+    loadAuditFindings();
+  }
+}
+
+function auditFromHash() {
+  const h = location.hash;
+  if (!h.startsWith('#security')) return;
+  const [_, qs] = h.split('?');
+  const params = {};
+  if (qs) for (const kv of qs.split('&')) {
+    const [k, v] = kv.split('=');
+    if (k && v) params[k] = decodeURIComponent(v);
+  }
+  openAuditOverlay(params.tab || 'repos', params);
+}
+
+$('audit-btn').onclick = () => {
+  history.replaceState(null, '', '#security');
+  openAuditOverlay('repos', {});
 };
+window.addEventListener('hashchange', auditFromHash);
 $('audit-close').onclick = () => $('audit-overlay').classList.add('hidden');
 $('audit-overlay').addEventListener('click', (e) => {
   if (e.target === $('audit-overlay')) $('audit-overlay').classList.add('hidden');
@@ -2428,6 +2463,7 @@ async function boot() {
     await loadModels();
     await loadVoices();
     await loadConversations();
+    auditFromHash();
   } catch (e) {
     showLogin();
   }

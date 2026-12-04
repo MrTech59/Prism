@@ -271,10 +271,7 @@ def store_investigation(finding_id: int, result: dict) -> None:
         )
 
 
-def list_findings(repo_id: int | None = None, severity: str | None = None,
-                  status: str | None = None, validation: str | None = None,
-                  min_confidence: int | None = None, q: str | None = None,
-                  limit: int = 200) -> list[dict]:
+def _finding_filters(repo_id, severity, status, validation, min_confidence, q):
     clauses, params = [], []
     if repo_id:
         clauses.append("repo_id = ?"); params.append(repo_id)
@@ -289,6 +286,25 @@ def list_findings(repo_id: int | None = None, severity: str | None = None,
     if q:
         clauses.append("(title LIKE ? OR file_path LIKE ? OR cve LIKE ?)")
         params += [f"%{q}%"] * 3
+    return clauses, params
+
+
+def count_findings(repo_id: int | None = None, severity: str | None = None,
+                   status: str | None = None, validation: str | None = None,
+                   min_confidence: int | None = None, q: str | None = None) -> int:
+    clauses, params = _finding_filters(repo_id, severity, status, validation, min_confidence, q)
+    where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+    with get_db() as conn:
+        return conn.execute(
+            f"SELECT COUNT(*) c FROM audit_findings {where}", params
+        ).fetchone()["c"]
+
+
+def list_findings(repo_id: int | None = None, severity: str | None = None,
+                  status: str | None = None, validation: str | None = None,
+                  min_confidence: int | None = None, q: str | None = None,
+                  limit: int = 200) -> list[dict]:
+    clauses, params = _finding_filters(repo_id, severity, status, validation, min_confidence, q)
     where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
     with get_db() as conn:
         return [dict(r) for r in conn.execute(
