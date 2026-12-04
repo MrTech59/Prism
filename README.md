@@ -19,7 +19,7 @@ Self-hosted ChatGPT-style backend + web dashboard. FastAPI proxies to [NVIDIA NI
 - **Security auditor** — continuous GitHub repo auditing: managed clones, Semgrep SAST + Gitleaks secrets + OSV dependency scanning in a network-isolated Docker sandbox, AI triage and bounded investigation, webhook + polling triggers, findings dashboard with status tracking, Telegram alerts
 - **Telegram bot** — notifications when agent tasks finish, plus `/status`, `/tasks`, and chat commands; scheduled tasks (daily/interval) push results to Telegram
 - **Voice** — speech-to-text input and Piper TTS read-aloud replies
-- **Auth** — bearer token (`API_TOKEN` env var, changeable in Settings → Advanced)
+- **Auth** — multi-user accounts (register/login, per-user data isolation) plus a server-token fallback for admins (`API_TOKEN` env var, changeable in Settings → Advanced)
 - **Dashboard** — single-page chat UI served at `/` (no build step)
 
 ## Models (configured via env)
@@ -174,10 +174,10 @@ sample-files/homebrew-recipes.pdf
 ## Roadmap
 
 - [x] Voice: STT (NIM ASR) + local TTS
-- [ ] PDF OCR / scanned-document support
+- [x] PDF OCR — scanned PDFs are OCR'd via pymupdf + tesseract (first 10 pages)
 - [x] Android companion app
 - [x] Security auditor — GitHub repo monitoring, sandboxed SAST/secret/dependency scanning, AI triage + investigation
-- [ ] Multi-user accounts
+- [x] Multi-user accounts — per-user chats/projects/memory/uploads; first registrant is admin, legacy token = admin
 - [ ] Auditor: custom Semgrep rules and per-repo rule packs
 - [ ] Auditor: GitHub webhook auto-registration (currently manual setup)
 - [ ] Auditor: SARIF/report export and CI integrations
