@@ -159,7 +159,7 @@
   .msg-action:hover { color: var(--text); background: #333; }
   .msg-action svg { width: 13px; height: 13px; }
 
-  #edit-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); display: flex; align-items: center; justify-content: center; z-index: 15; }
+  #edit-overlay, #pw-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); display: flex; align-items: center; justify-content: center; z-index: 15; }
   #edit-box { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 20px; width: min(560px, 92vw); }
   #edit-box h3 { font-size: 15px; margin-bottom: 12px; }
   #edit-text { width: 100%; background: #2a2a2a; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-family: inherit; font-size: 14px; resize: vertical; min-height: 90px; }
@@ -237,7 +237,7 @@
   .msg { animation: msgIn .25s ease-out; }
   @keyframes overlayIn { from { opacity: 0; } to { opacity: 1; } }
   @keyframes popIn { from { opacity: 0; transform: translateY(10px) scale(.97); } to { opacity: 1; transform: none; } }
-  #lib-overlay, #settings-overlay, #edit-overlay { animation: overlayIn .15s ease-out; }
+  #lib-overlay, #settings-overlay, #edit-overlay, #pw-overlay { animation: overlayIn .15s ease-out; }
   #lib-box, #settings-box, #edit-box, #login-box { animation: popIn .18s ease-out; }
   @keyframes caret { 50% { opacity: 0; } }
   .msg.streaming .bubble::after {
@@ -576,6 +576,20 @@
   </div>
 </div>
 
+<div id="pw-overlay" class="hidden">
+  <div id="edit-box" style="width:min(380px,92vw)">
+    <h3>Change password</h3>
+    <input id="pw-current" type="password" placeholder="current password" autocomplete="current-password" style="width:100%;padding:9px;border-radius:8px;border:1px solid var(--border);background:#2a2a2a;color:var(--text);margin-bottom:8px">
+    <input id="pw-new" type="password" placeholder="new password (min 8 chars)" autocomplete="new-password" style="width:100%;padding:9px;border-radius:8px;border:1px solid var(--border);background:#2a2a2a;color:var(--text);margin-bottom:8px">
+    <input id="pw-confirm" type="password" placeholder="confirm new password" autocomplete="new-password" style="width:100%;padding:9px;border-radius:8px;border:1px solid var(--border);background:#2a2a2a;color:var(--text);margin-bottom:10px">
+    <div id="pw-error" class="login-hint" style="color:#c0392b"></div>
+    <div id="edit-actions">
+      <button id="pw-cancel" class="set-btn secondary">Cancel</button>
+      <button id="pw-save" class="set-btn">Change</button>
+    </div>
+  </div>
+</div>
+
 <div id="edit-overlay" class="hidden">
   <div id="edit-box">
     <h3>Edit message</h3>
@@ -609,6 +623,7 @@
   <footer id="sidebar-footer">
     <button class="icon" id="audit-btn" title="Security auditor">🛡</button>
     <button class="icon" id="settings-btn" title="Settings"><svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3"/><path d="M14 2v4M8 10v4M16 18v4"/></svg> Settings</button>
+    <button class="icon hidden" id="pw-btn" title="Change password">🔑</button>
     <button class="icon" id="logout-btn" title="Sign out">⏻</button>
     <span id="conn-status">Not connected</span>
   </footer>
@@ -785,6 +800,33 @@ $('token-connect').onclick = async () => {
   }
 };
 $('token-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('token-connect').click(); });
+
+// ---------- Change password ----------
+$('pw-btn').onclick = () => {
+  $('pw-error').textContent = '';
+  $('pw-current').value = $('pw-new').value = $('pw-confirm').value = '';
+  $('pw-overlay').classList.remove('hidden');
+  $('pw-current').focus();
+};
+$('pw-cancel').onclick = () => $('pw-overlay').classList.add('hidden');
+$('pw-overlay').addEventListener('click', (e) => {
+  if (e.target === $('pw-overlay')) $('pw-overlay').classList.add('hidden');
+});
+$('pw-save').onclick = async () => {
+  const cur = $('pw-current').value, nw = $('pw-new').value, cf = $('pw-confirm').value;
+  $('pw-error').textContent = '';
+  if (nw !== cf) { $('pw-error').textContent = 'New passwords do not match.'; return; }
+  try {
+    await api('/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ current_password: cur, new_password: nw }),
+    });
+    $('pw-overlay').classList.add('hidden');
+    alert('Password changed. Other sessions were signed out.');
+  } catch (e) {
+    $('pw-error').textContent = e.message.replace(/^\d+: /, '');
+  }
+};
 
 $('logout-btn').onclick = async () => {
   try { await api('/auth/logout', { method: 'POST' }); } catch (e) { /* best-effort */ }
@@ -1862,7 +1904,7 @@ $('settings-close').onclick = () => $('settings-overlay').classList.add('hidden'
 $('settings-x').onclick = () => $('settings-overlay').classList.add('hidden');
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
-  for (const id of ['settings-overlay', 'audit-overlay', 'lib-overlay', 'edit-overlay']) {
+  for (const id of ['settings-overlay', 'audit-overlay', 'lib-overlay', 'edit-overlay', 'pw-overlay']) {
     const el = $(id);
     if (el && !el.classList.contains('hidden')) { el.classList.add('hidden'); return; }
   }
@@ -2872,6 +2914,7 @@ async function applyRole() {
     state.username = u.username || '';
     state.userId = u.id ?? null;
     state.isAdmin = u.role === 'admin';
+    $('pw-btn').classList.toggle('hidden', state.userId == null);
     $('conn-status').textContent = state.isAdmin ? 'Connected (admin)' : `Connected as ${state.username}`;
     if (!state.isAdmin) {
       $('settings-btn').classList.add('hidden');

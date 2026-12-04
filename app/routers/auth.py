@@ -81,6 +81,37 @@ def login(body: CredentialsIn):
             "user": {"id": row["id"], "username": row["username"], "role": row["role"]}}
 
 
+class ChangePwIn(BaseModel):
+    current_password: str = Field(min_length=1, max_length=200)
+    new_password: str = Field(min_length=8, max_length=200)
+
+
+@router.post("/change-password")
+def change_password(body: ChangePwIn, request: Request,
+                    user: dict = Depends(current_user)):
+    if user.get("legacy"):
+        raise HTTPException(
+            status_code=400,
+            detail="Token login has no password — sign in with an account to change it")
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT pass_hash FROM users WHERE id = ?", (user["id"],)
+        ).fetchone()
+        if not row or not verify_password(body.current_password, row["pass_hash"]):
+            raise HTTPException(status_code=401, detail="Current password is incorrect")
+        conn.execute(
+            "UPDATE users SET pass_hash = ? WHERE id = ?",
+            (hash_password(body.new_password), user["id"]),
+        )
+        # revoke every other session for this user; keep the current one
+        tok = _bearer_token(request)
+        conn.execute(
+            "DELETE FROM auth_tokens WHERE user_id = ? AND token != ?",
+            (user["id"], tok or ""),
+        )
+    return {"ok": True}
+
+
 @router.get("/me")
 def me(user: dict = Depends(current_user)):
     return {"user": user}

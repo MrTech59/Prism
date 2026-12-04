@@ -304,3 +304,29 @@ def test_shared_project_visibility():
                        json={"is_shared": False}).status_code == 200
         convs2 = c.get("/conversations", headers=_h(c_tok)).json()
         assert all(x["id"] != cid for x in convs2)
+
+
+def test_change_password():
+    _clean()
+    with _client() as c:
+        d = _register(c, "pwuser")
+        tok = d["token"]
+        # wrong current password rejected
+        r = c.post("/auth/change-password", headers=_h(tok), json={
+            "current_password": "wrongpass1", "new_password": "newpass123"})
+        assert r.status_code == 401
+        # weak new password rejected
+        r = c.post("/auth/change-password", headers=_h(tok), json={
+            "current_password": "password123", "new_password": "short"})
+        assert r.status_code == 422
+        # success: old password stops working, new works, session survives
+        r = c.post("/auth/change-password", headers=_h(tok), json={
+            "current_password": "password123", "new_password": "newpass123"})
+        assert r.status_code == 200
+        assert c.get("/auth/me", headers=_h(tok)).status_code == 200
+        assert c.post("/auth/login", json={"username": "pwuser", "password": "password123"}).status_code == 401
+        assert c.post("/auth/login", json={"username": "pwuser", "password": "newpass123"}).status_code == 200
+        # legacy token cannot change password
+        r = c.post("/auth/change-password", headers=_h("legacy-admin-token"), json={
+            "current_password": "x" * 10, "new_password": "newpass123"})
+        assert r.status_code == 400
