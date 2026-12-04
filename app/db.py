@@ -160,6 +160,21 @@ CREATE TABLE IF NOT EXISTS audit_webhook_events (
     processed INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS audit_fixes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    finding_id INTEGER NOT NULL REFERENCES audit_findings(id) ON DELETE CASCADE,
+    repo_id INTEGER NOT NULL REFERENCES audit_repos(id) ON DELETE CASCADE,
+    status TEXT NOT NULL DEFAULT 'running',
+    branch TEXT,
+    pr_url TEXT,
+    summary TEXT,
+    error TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    finished_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_audit_fixes_finding ON audit_fixes(finding_id, id);
+
 CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     username TEXT NOT NULL UNIQUE,

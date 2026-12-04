@@ -168,6 +168,60 @@ async def read_snippet(repo: dict, path: str, start: int, end: int) -> str:
     return out if code == 0 else "(file not found at this commit)"
 
 
+MAX_FILE_BYTES = 200_000
+
+
+def _safe_rel(path: str) -> str:
+    """Normalize a repo-relative path; reject traversal/abs paths."""
+    path = str(path)[:500].lstrip("/")
+    if path.startswith("/src/"):
+        path = path[5:]
+    parts = path.split("/")
+    if not path or ".." in parts or path.startswith(".git/"):
+        raise ValueError("invalid path")
+    return path
+
+
+async def read_file(repo: dict, path: str) -> str:
+    """Read a whole working-tree file (capped)."""
+    path = _safe_rel(path)
+    d = repo_dir(repo["id"])
+    if backend() == "docker":
+        cmd = (
+            f"cd {shlex.quote(d)} && head -c {MAX_FILE_BYTES} {shlex.quote(path)} 2>/dev/null"
+        )
+        code, out = await _ssh(_host(), cmd, timeout=30)
+        return out if code == 0 else "(file not found)"
+    try:
+        return (Path(d) / path).read_text(
+            encoding="utf-8", errors="replace")[:MAX_FILE_BYTES]
+    except Exception as exc:  # noqa: BLE001
+        return f"(unreadable: {exc})"
+
+
+async def write_file(repo: dict, path: str, content: str) -> None:
+    """Overwrite a working-tree file. Content travels base64-encoded so
+    arbitrary bytes/quotes survive the SSH hop."""
+    import base64
+    path = _safe_rel(path)
+    if len(content) > MAX_FILE_BYTES:
+        raise ValueError("content too large")
+    b64 = base64.b64encode(content.encode("utf-8")).decode()
+    d = repo_dir(repo["id"])
+    if backend() == "docker":
+        cmd = (
+            f"cd {shlex.quote(d)} && mkdir -p {shlex.quote(str(Path(path).parent))} "
+            f"&& echo {b64} | base64 -d > {shlex.quote(path)}"
+        )
+        code, out = await _ssh(_host(), cmd, timeout=30)
+        if code != 0:
+            raise RuntimeError(f"write failed: {_scrub(out, repo).strip()[:200]}")
+    else:
+        p = Path(d) / path
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(content, encoding="utf-8")
+
+
 async def search(repo: dict, pattern: str, max_results: int = 20) -> str:
     """Bounded grep over the checked-out tree (fixed-string)."""
     if backend() == "docker":

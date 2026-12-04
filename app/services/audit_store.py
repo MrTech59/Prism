@@ -308,7 +308,12 @@ def list_findings(repo_id: int | None = None, severity: str | None = None,
     where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
     with get_db() as conn:
         return [dict(r) for r in conn.execute(
-            f"SELECT * FROM audit_findings {where} ORDER BY "
+            f"SELECT audit_findings.*, "
+            f"(SELECT x.status FROM audit_fixes x WHERE x.finding_id = audit_findings.id "
+            f"ORDER BY x.id DESC LIMIT 1) AS fix_status, "
+            f"(SELECT x.pr_url FROM audit_fixes x WHERE x.finding_id = audit_findings.id "
+            f"AND x.pr_url IS NOT NULL ORDER BY x.id DESC LIMIT 1) AS fix_pr_url "
+            f"FROM audit_findings {where} ORDER BY "
             "CASE severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 "
             "WHEN 'low' THEN 3 ELSE 4 END, confidence DESC LIMIT ?",
             (*params, limit),
@@ -319,6 +324,55 @@ def get_finding(finding_id: int) -> dict | None:
     with get_db() as conn:
         row = conn.execute("SELECT * FROM audit_findings WHERE id = ?", (finding_id,)).fetchone()
     return dict(row) if row else None
+
+
+# ---------- AI fix attempts ----------
+
+
+def create_fix(finding_id: int, repo_id: int) -> int:
+    with get_db() as conn:
+        cur = conn.execute(
+            "INSERT INTO audit_fixes (finding_id, repo_id) VALUES (?, ?)",
+            (finding_id, repo_id),
+        )
+        return cur.lastrowid
+
+
+def finish_fix(fix_id: int, status: str, **fields) -> None:
+    allowed = {"branch", "pr_url", "summary", "error"}
+    sets = ["status = ?", "finished_at = datetime('now')"]
+    params: list = [status]
+    for k, v in fields.items():
+        if k in allowed:
+            sets.append(f"{k} = ?")
+            params.append(v)
+    params.append(fix_id)
+    with get_db() as conn:
+        conn.execute(f"UPDATE audit_fixes SET {', '.join(sets)} WHERE id = ?", params)
+
+
+def get_fix(fix_id: int) -> dict | None:
+    with get_db() as conn:
+        row = conn.execute("SELECT * FROM audit_fixes WHERE id = ?", (fix_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def latest_fix_for_finding(finding_id: int) -> dict | None:
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT * FROM audit_fixes WHERE finding_id = ? ORDER BY id DESC LIMIT 1",
+            (finding_id,),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def fix_running_for_finding(finding_id: int) -> bool:
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT 1 FROM audit_fixes WHERE finding_id = ? AND status = 'running' LIMIT 1",
+            (finding_id,),
+        ).fetchone()
+    return row is not None
 
 
 def update_finding(finding_id: int, status: str) -> bool:

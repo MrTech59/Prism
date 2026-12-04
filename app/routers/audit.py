@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from ..auth import require_admin
-from ..services import audit_store, auditor
+from ..services import audit_fix, audit_store, auditor
 
 router = APIRouter(prefix="/audit", tags=["audit"], dependencies=[Depends(require_admin)])
 webhook_router = APIRouter(prefix="/audit", tags=["audit"])
@@ -134,6 +134,7 @@ def finding_detail(finding_id: int):
     f = audit_store.get_finding(finding_id)
     if not f:
         raise HTTPException(status_code=404, detail="Finding not found")
+    f["fix"] = audit_store.latest_fix_for_finding(finding_id)
     return f
 
 
@@ -142,6 +143,33 @@ def patch_finding(finding_id: int, body: FindingPatch):
     if not audit_store.update_finding(finding_id, body.status):
         raise HTTPException(status_code=400, detail="invalid status or finding not found")
     return {"ok": True}
+
+
+@router.post("/findings/{finding_id}/fix", status_code=202)
+async def fix_finding(finding_id: int):
+    """Kick off an AI-generated fix branch + PR for this finding."""
+    import asyncio
+    finding = audit_store.get_finding(finding_id)
+    if not finding:
+        raise HTTPException(status_code=404, detail="Finding not found")
+    repo = audit_store.get_repo(finding["repo_id"])
+    if not repo:
+        raise HTTPException(status_code=404, detail="Repo not found")
+    if finding.get("status") in ("resolved", "false_positive"):
+        raise HTTPException(status_code=400, detail="Finding is already closed")
+    if audit_store.fix_running_for_finding(finding_id):
+        raise HTTPException(status_code=409, detail="A fix is already running for this finding")
+    fix_id = audit_store.create_fix(finding_id, repo["id"])
+    asyncio.create_task(audit_fix.run_fix(fix_id, repo, finding))
+    return {"ok": True, "fix_id": fix_id}
+
+
+@router.get("/fixes/{fix_id}")
+def fix_status(fix_id: int):
+    fix = audit_store.get_fix(fix_id)
+    if not fix:
+        raise HTTPException(status_code=404, detail="Fix not found")
+    return fix
 
 
 # ---------- jobs / history ----------

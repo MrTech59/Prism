@@ -25,7 +25,8 @@ init_db()
 from app.main import app  # noqa: E402
 
 TABLES = ("conversations", "projects", "memories", "scheduled_tasks",
-          "attachments", "users", "auth_tokens")
+          "attachments", "users", "auth_tokens",
+          "audit_fixes", "audit_findings", "audit_jobs", "audit_repos")
 
 
 def _clean():
@@ -194,3 +195,48 @@ def test_chat_completions_requires_auth():
     _clean()
     with _client() as c:
         assert c.post("/chat/completions", json={"message": "hi"}).status_code == 401
+
+
+def _add_message(conv_id: int, role: str, content: str):
+    with get_db() as conn:
+        cur = conn.execute(
+            "INSERT INTO messages (conversation_id, role, content) VALUES (?, ?, ?)",
+            (conv_id, role, content))
+        return cur.lastrowid
+
+
+def test_conversation_search_scoped_and_snippeted():
+    _clean()
+    with _client() as c:
+        a = _register(c, "searcha")["token"]  # admin (first user)
+        b = _register(c, "searchb")["token"]  # regular user
+        ca = c.post("/conversations", headers=_h(a)).json()["id"]
+        cb = c.post("/conversations", headers=_h(b)).json()["id"]
+        _add_message(ca, "user", "my needle in a haystack of text")
+        _add_message(cb, "user", "needle but in B's private chat")
+
+        # regular user sees only their own match
+        rb = c.get("/conversations/search", params={"q": "needle"}, headers=_h(b)).json()
+        assert len(rb["results"]) == 1
+        r = rb["results"][0]
+        assert r["conversation_id"] == cb and "needle" in r["snippet"]
+
+        # admin (account token) sees both
+        ra = c.get("/conversations/search", params={"q": "needle"}, headers=_h(a)).json()
+        assert len(ra["results"]) == 2
+
+        # too-short query returns nothing
+        assert c.get("/conversations/search", params={"q": "n"},
+                     headers=_h(a)).json()["results"] == []
+
+
+def test_fix_endpoints_404_and_lifecycle():
+    _clean()
+    with _client() as c:
+        tok = _register(c, "fixadmin")["token"]
+        assert c.post("/audit/findings/999/fix", headers=_h(tok)).status_code == 404
+        assert c.get("/audit/fixes/999", headers=_h(tok)).status_code == 404
+        # non-admin cannot trigger fixes
+        _register(c, "fixuser")
+        u2 = c.post("/auth/login", json={"username": "fixuser", "password": "password123"}).json()["token"]
+        assert c.post("/audit/findings/1/fix", headers=_h(u2)).status_code == 403

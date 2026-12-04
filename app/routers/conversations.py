@@ -24,6 +24,51 @@ class ConversationUpdate(BaseModel):
     title: str
 
 
+@router.get("/search")
+def search_messages(q: str = "", limit: int = 50, user: dict = Depends(current_user)):
+    """Full-text search over message content, scoped to the caller."""
+    q = q.strip()
+    if len(q) < 2:
+        return {"results": []}
+    frag, params = scope_clause(user, "c.user_id")
+    pat = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    where = "m.content LIKE ? ESCAPE '\\'"
+    args: list = [pat]
+    if frag:
+        where += " AND " + frag
+        args += params
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT m.id AS message_id, m.conversation_id, c.title, m.role, "
+            "m.content, m.created_at FROM messages m "
+            "JOIN conversations c ON c.id = m.conversation_id "
+            f"WHERE {where} ORDER BY m.id DESC LIMIT 300",
+            args,
+        ).fetchall()
+    ql = q.lower()
+    results = []
+    for r in rows[:limit]:
+        content = (r["content"] or "").replace("\n", " ")
+        idx = content.lower().find(ql)
+        if idx < 0:
+            idx = 0
+        start = max(0, idx - 60)
+        snippet = content[start:start + 160]
+        if start > 0:
+            snippet = "…" + snippet
+        if start + 160 < len(content):
+            snippet += "…"
+        results.append({
+            "message_id": r["message_id"],
+            "conversation_id": r["conversation_id"],
+            "title": r["title"],
+            "role": r["role"],
+            "snippet": snippet,
+            "created_at": r["created_at"],
+        })
+    return {"results": results}
+
+
 @router.get("", response_model=list[ConversationOut])
 def list_conversations(limit: int = 50, offset: int = 0, user: dict = Depends(current_user)):
     where, params = _scoped(user)

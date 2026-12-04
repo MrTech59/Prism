@@ -18,7 +18,15 @@
   #sidebar header strong { flex: 1; font-size: 14px; }
   button.icon { background: none; border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 4px 8px; cursor: pointer; font-size: 13px; }
   button.icon:hover { background: #333; }
-  #conv-list { flex: 1; overflow-y: auto; padding: 8px; }
+  #conv-list, #search-results { flex: 1; overflow-y: auto; padding: 8px; }
+  #search-wrap { padding: 8px 10px; border-bottom: 1px solid var(--border); }
+  #conv-search { width: 100%; background: #1e1e1e; border: 1px solid var(--border); border-radius: 8px; color: var(--text); padding: 7px 10px; font-size: 13px; box-sizing: border-box; }
+  #conv-search:focus { outline: none; border-color: var(--accent); }
+  .sr-item { padding: 8px 10px; border-radius: 6px; cursor: pointer; }
+  .sr-item:hover { background: #2a2a2a; }
+  .sr-title { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sr-snippet { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .sr-meta { font-size: 10px; color: var(--muted); margin-top: 3px; }
   .conv { padding: 8px 10px; border-radius: 6px; cursor: pointer; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; position: relative; }
   .conv:hover { background: #2a2a2a; }
   .conv.active { background: #333; }
@@ -70,6 +78,9 @@
   .thumb .rm { position: absolute; top: 2px; right: 2px; background: rgba(0,0,0,0.7); color: #fff; border: none; border-radius: 50%; width: 18px; height: 18px; font-size: 11px; cursor: pointer; line-height: 1; }
   .msg .thumbs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
   .msg .thumbs img { max-width: 200px; max-height: 200px; border-radius: 8px; border: 1px solid var(--border); cursor: pointer; }
+  .msg .thumbs .pdf-embed { width: 100%; max-width: 560px; height: 320px; border: 1px solid var(--border); border-radius: 8px; background: #3a3f44; display: block; }
+  .msg .thumbs .file-link { text-decoration: none; cursor: pointer; }
+  .msg .thumbs .file-link:hover { border-color: var(--accent); color: var(--accent); }
   .file-chip { display: inline-flex; align-items: center; gap: 6px; background: #2a2a2a; border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; font-size: 13px; color: var(--text); }
   #attach-preview .file-chip { position: relative; padding-right: 26px; }
 
@@ -586,6 +597,8 @@
     <button class="icon" id="new-chat-btn" title="New chat"><svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M12 5v14"/></svg></button>
     <button class="icon" id="new-project-btn" title="New project">📁+</button>
   </header>
+  <div id="search-wrap"><input id="conv-search" placeholder="Search messages…" autocomplete="off"></div>
+  <div id="search-results" class="hidden"></div>
   <div id="conv-list"></div>
   <footer id="sidebar-footer">
     <button class="icon" id="audit-btn" title="Security auditor">🛡</button>
@@ -977,6 +990,49 @@ $('new-chat-btn').onclick = async () => {
   openConversation(c.id);
 };
 
+// ---------- Chat search ----------
+let _searchTimer = null;
+function clearChatSearch() {
+  $('conv-search').value = '';
+  $('search-results').classList.add('hidden');
+  $('conv-list').classList.remove('hidden');
+}
+$('conv-search').addEventListener('input', () => {
+  clearTimeout(_searchTimer);
+  const q = $('conv-search').value.trim();
+  if (q.length < 2) { clearChatSearch(); $('conv-search').value = q; return; }
+  _searchTimer = setTimeout(() => runChatSearch(q), 250);
+});
+async function runChatSearch(q) {
+  try {
+    const d = await (await api('/conversations/search?q=' + encodeURIComponent(q))).json();
+    const box = $('search-results');
+    box.innerHTML = '';
+    box.classList.remove('hidden');
+    $('conv-list').classList.add('hidden');
+    const results = d.results || [];
+    if (!results.length) {
+      box.innerHTML = '<div class="set-hint" style="padding:8px 10px">No matches.</div>';
+      return;
+    }
+    for (const r of results) {
+      const div = document.createElement('div');
+      div.className = 'sr-item';
+      div.innerHTML =
+        `<div class="sr-title">${_esc(r.title || 'Chat')}</div>` +
+        `<div class="sr-snippet">${_esc(r.snippet)}</div>` +
+        `<div class="sr-meta">${r.role} · ${_esc((r.created_at || '').slice(0, 16))}</div>`;
+      div.onclick = async () => {
+        clearChatSearch();
+        await openConversation(r.conversation_id);
+        const el = document.getElementById('msg-' + r.message_id);
+        if (el) el.scrollIntoView({ block: 'center' });
+      };
+      box.appendChild(div);
+    }
+  } catch (e) { /* non-fatal */ }
+}
+
 async function openConversation(id) {
   state.activeId = id;
   renderConvList();
@@ -994,7 +1050,7 @@ function renderMessages(msgs) {
     const atts = (m.attachments || []).map(a =>
       (a.mime || '').startsWith('image/')
         ? { img: `${a.url}?token=${encodeURIComponent(state.token)}` }
-        : { file: a.filename });
+        : { file: a.filename, url: a.url, mime: a.mime });
     const { bubble } = addMessageEl(m.role, m.content, '', atts, m.id);
     if (m.role === 'assistant') lastAiBubble = bubble;
   }
@@ -1018,6 +1074,7 @@ function addMessageEl(role, content, idSuffix = '', attachments = [], msgId = nu
   const wrap = $('messages');
   const msg = document.createElement('div');
   msg.className = 'msg' + (idSuffix ? ' ' + idSuffix : '');
+  if (msgId != null) msg.id = 'msg-' + msgId;
   const avatar = document.createElement('div');
   avatar.className = `avatar ${role === 'user' ? 'user' : 'ai'}`;
   avatar.innerHTML = role === 'user' ? svgIcon('user', 14) : sparkSvg(15);
@@ -1032,6 +1089,30 @@ function addMessageEl(role, content, idSuffix = '', attachments = [], msgId = nu
         img.src = att.img;
         img.onclick = () => window.open(att.img, '_blank');
         thumbs.appendChild(img);
+      } else if (att.url) {
+        const name = att.file || att.name || 'file';
+        const href = att.url + (att.url.includes('?') ? '&' : '?') +
+          'token=' + encodeURIComponent(state.token);
+        if ((att.mime || '') === 'application/pdf' || /\.pdf$/i.test(name)) {
+          const obj = document.createElement('object');
+          obj.className = 'pdf-embed';
+          obj.data = href;
+          obj.type = 'application/pdf';
+          const a = document.createElement('a');
+          a.href = href;
+          a.target = '_blank';
+          a.textContent = name;
+          obj.appendChild(a);
+          thumbs.appendChild(obj);
+        } else {
+          const a = document.createElement('a');
+          a.className = 'file-chip file-link';
+          a.href = href;
+          a.target = '_blank';
+          a.innerHTML = svgIcon('doc', 12);
+          a.appendChild(document.createTextNode(' ' + name));
+          thumbs.appendChild(a);
+        }
       } else if (att.file) {
         const chip = document.createElement('span');
         chip.className = 'file-chip';
@@ -1229,7 +1310,9 @@ async function send() {
   clearPendingAttachments();
 
   const sentAttachments = attachments.map(a =>
-    (a.mime || '').startsWith('image/') ? { img: a.previewUrl } : { file: a.name });
+    (a.mime || '').startsWith('image/')
+      ? { img: a.previewUrl }
+      : { file: a.name, url: `/uploads/${a.id}/file`, mime: a.mime });
   addMessageEl('user', text, '', sentAttachments);
 
   const { bubble, contentCol, aiMsg } = createAiPlaceholder();
@@ -2571,6 +2654,9 @@ function renderAuditFindings(findings) {
         ${f.status !== 'resolved' ? '<button class="audit-mini" data-st="resolved">Resolve</button>' : ''}
         ${f.status !== 'false_positive' ? '<button class="audit-mini danger" data-st="false_positive">False positive</button>' : ''}
         ${f.status !== 'open' ? '<button class="audit-mini" data-st="open">Reopen</button>' : ''}
+        <button class="audit-mini" data-fix="${f.id}" ${f.fix_status === 'running' ? 'disabled' : ''}>${f.fix_status === 'running' ? 'Fixing…' : '⚒ Fix with AI'}</button>
+        ${f.fix_pr_url ? `<a class="audit-mini primary" href="${f.fix_pr_url}" target="_blank" style="text-decoration:none">${f.fix_status === 'done' ? 'View PR ↗' : 'Fix branch ↗'}</a>` : ''}
+        ${f.fix_status === 'failed' ? '<span class="set-hint">last fix attempt failed</span>' : ''}
       </div>
       <details><summary>Evidence & remediation</summary>
         ${f.explanation ? `<div style="margin:6px 0">${f.explanation}</div>` : ''}
@@ -2585,8 +2671,34 @@ function renderAuditFindings(findings) {
         loadAuditFindings();
       };
     });
+    const fixBtn = card.querySelector('[data-fix]');
+    if (fixBtn) fixBtn.onclick = async () => {
+      fixBtn.disabled = true;
+      fixBtn.textContent = 'Fixing…';
+      try {
+        const r = await (await api(`/audit/findings/${f.id}/fix`, { method: 'POST' })).json();
+        pollAuditFix(r.fix_id);
+      } catch (e) {
+        fixBtn.disabled = false;
+        fixBtn.textContent = '⚒ Fix with AI';
+        alert(`Fix failed to start: ${e.message}`);
+      }
+    };
     el.appendChild(card);
   }
+}
+async function pollAuditFix(fixId) {
+  for (let i = 0; i < 90; i++) {
+    await new Promise(r => setTimeout(r, 8000));
+    try {
+      const fix = await (await api(`/audit/fixes/${fixId}`)).json();
+      if (fix.status !== 'running') {
+        loadAuditFindings();
+        return;
+      }
+    } catch (e) { /* keep polling */ }
+  }
+  loadAuditFindings();
 }
 $('af-refresh').onclick = loadAuditFindings;
 $('af-sev').onchange = loadAuditFindings;
