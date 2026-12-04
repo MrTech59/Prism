@@ -465,17 +465,19 @@ async def handle_tool(name: str, args: dict) -> dict:
                 loc = f"{f.get('file_path')}:{f.get('start_line')}" if f.get("file_path") else (f.get("cve") or "")
                 lines.append(f"[{f['severity'].upper()}/{f['validation_status']}] {f['title'][:100]} ({loc})")
             content = "\n".join(lines)
+            params = []
+            if repo_id:
+                params.append(f"repo={repo_id}")
+            if sev:
+                params.append(f"severity={sev}")
+            if status:
+                params.append(f"status={status}")
+            link = "/#/security?tab=findings" + ("&" + "&".join(params) if params else "")
             if total > len(findings):
-                params = []
-                if repo_id:
-                    params.append(f"repo={repo_id}")
-                if sev:
-                    params.append(f"severity={sev}")
-                if status:
-                    params.append(f"status={status}")
-                link = "/#/security?tab=findings" + ("&" + "&".join(params) if params else "")
                 content += (f"\n\nShowing {len(findings)} of {total} findings. "
                             f"Full interactive list (filterable, with evidence): {link}")
+            else:
+                content += f"\n\nFull interactive list (filterable, with evidence): {link}"
             return {"ok": True, "content": content}
         if name == "audit_status":
             jobs = audit_store.list_jobs(limit=10)
