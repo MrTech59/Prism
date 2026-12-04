@@ -160,6 +160,9 @@
   #settings-box h3 { font-size: 15px; margin-bottom: 14px; }
   #settings-nav { width: 200px; flex-shrink: 0; border-right: 1px solid var(--border); padding: 20px 12px; overflow-y: auto; }
   #settings-nav h3 { padding: 0 8px 14px; margin-bottom: 0; }
+  #settings-nav-head { display: flex; align-items: center; justify-content: space-between; padding: 0 8px 14px; }
+  #settings-nav-head h3 { padding: 0; margin-bottom: 0; }
+  #settings-x { flex-shrink: 0; }
   #settings-box .set-tabs { flex-direction: column; flex-wrap: nowrap; gap: 2px; margin-bottom: 0; }
   #settings-box .set-tab { text-align: left; border-radius: 8px; font-size: 15px; padding: 9px 12px; }
   #settings-content { flex: 1; padding: 20px 24px; overflow-y: auto; min-width: 0; }
@@ -327,7 +330,10 @@
 <div id="settings-overlay" class="hidden">
   <div id="settings-box">
     <div id="settings-nav">
-    <h3>Settings</h3>
+    <div id="settings-nav-head">
+      <h3>Settings</h3>
+      <button class="icon" id="settings-x" title="Close">✕</button>
+    </div>
     <div class="set-tabs">
       <button class="set-tab active" data-page="models">Models</button>
       <button class="set-tab" data-page="voice">Voice</button>
@@ -1715,6 +1721,14 @@ function autoResize() {
 $('send-btn').onclick = send;
 $('settings-btn').onclick = () => { $('settings-overlay').classList.remove('hidden'); loadSettingsPanel(); };
 $('settings-close').onclick = () => $('settings-overlay').classList.add('hidden');
+$('settings-x').onclick = () => $('settings-overlay').classList.add('hidden');
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  for (const id of ['settings-overlay', 'audit-overlay', 'lib-overlay', 'edit-overlay']) {
+    const el = $(id);
+    if (el && !el.classList.contains('hidden')) { el.classList.add('hidden'); return; }
+  }
+});
 
 $('settings-save-all').onclick = async () => {
   const btn = $('settings-save-all');
