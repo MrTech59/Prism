@@ -13,7 +13,7 @@
   body { font-family: -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); height: 100vh; display: flex; }
 
   /* Sidebar */
-  #sidebar { width: 260px; background: var(--panel); border-right: 1px solid var(--border); display: flex; flex-direction: column; flex-shrink: 0; }
+  #sidebar { width: 300px; background: var(--panel); border-right: 1px solid var(--border); display: flex; flex-direction: column; flex-shrink: 0; }
   #sidebar header { padding: 12px; border-bottom: 1px solid var(--border); display: flex; gap: 8px; align-items: center; }
   #sidebar header strong { flex: 1; font-size: 14px; }
   button.icon { background: none; border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 4px 8px; cursor: pointer; font-size: 13px; }
@@ -463,6 +463,13 @@
     </div>
     <div class="set-page hidden" id="page-users">
     <div class="set-section">
+      <div class="set-label">Your account</div>
+      <div class="set-row" style="justify-content:space-between">
+        <span class="set-hint" id="pw-account-name">Signed in</span>
+        <button class="set-btn secondary" id="pw-open">Change password</button>
+      </div>
+    </div>
+    <div class="set-section">
       <div class="set-label">User accounts</div>
       <div class="set-hint" style="margin-bottom:6px">Each account gets its own chats, projects, memory, uploads, and scheduled tasks. Admins see everything.</div>
       <div id="user-list"></div>
@@ -623,7 +630,6 @@
   <footer id="sidebar-footer">
     <button class="icon" id="audit-btn" title="Security auditor">🛡</button>
     <button class="icon" id="settings-btn" title="Settings"><svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3"/><path d="M14 2v4M8 10v4M16 18v4"/></svg> Settings</button>
-    <button class="icon hidden" id="pw-btn" title="Change password">🔑</button>
     <button class="icon" id="logout-btn" title="Sign out">⏻</button>
     <span id="conn-status">Not connected</span>
   </footer>
@@ -802,7 +808,7 @@ $('token-connect').onclick = async () => {
 $('token-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('token-connect').click(); });
 
 // ---------- Change password ----------
-$('pw-btn').onclick = () => {
+$('pw-open').onclick = () => {
   $('pw-error').textContent = '';
   $('pw-current').value = $('pw-new').value = $('pw-confirm').value = '';
   $('pw-overlay').classList.remove('hidden');
@@ -2914,7 +2920,8 @@ async function applyRole() {
     state.username = u.username || '';
     state.userId = u.id ?? null;
     state.isAdmin = u.role === 'admin';
-    $('pw-btn').classList.toggle('hidden', state.userId == null);
+    $('pw-account-name').textContent = state.username ? `Signed in as ${state.username}` : 'Signed in';
+    $('pw-open').style.display = state.userId == null ? 'none' : '';
     $('conn-status').textContent = state.isAdmin ? 'Connected (admin)' : `Connected as ${state.username}`;
     if (!state.isAdmin) {
       $('settings-btn').classList.add('hidden');
