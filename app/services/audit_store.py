@@ -253,10 +253,21 @@ def apply_ai_verdict(finding_id: int, verdict: dict, repo_id: int) -> None:
 
 
 def store_investigation(finding_id: int, result: dict) -> None:
+    """Attach an investigation result inside the ai_analysis JSON object."""
     with get_db() as conn:
+        row = conn.execute(
+            "SELECT ai_analysis FROM audit_findings WHERE id=?", (finding_id,)
+        ).fetchone()
+        analysis: dict = {}
+        if row and row["ai_analysis"]:
+            try:
+                analysis = json.loads(row["ai_analysis"])
+            except json.JSONDecodeError:
+                analysis = {"notes": row["ai_analysis"][:2000]}
+        analysis["investigation"] = result
         conn.execute(
-            "UPDATE audit_findings SET ai_analysis = COALESCE(ai_analysis,'') || ? WHERE id=?",
-            ("\nINVESTIGATION " + json.dumps(result)[:3000], finding_id),
+            "UPDATE audit_findings SET ai_analysis=? WHERE id=?",
+            (json.dumps(analysis)[:6000], finding_id),
         )
 
 
