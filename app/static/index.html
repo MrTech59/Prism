@@ -156,8 +156,13 @@
   #edit-send { background: var(--accent); color: #000; }
 
   #settings-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); display: flex; align-items: center; justify-content: center; z-index: 16; }
-  #settings-box { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 20px; width: calc(100vw - 10px); height: calc(100vh - 10px); max-height: none; overflow-y: auto; box-sizing: border-box; }
+  #settings-box { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; width: calc(100vw - 10px); height: calc(100vh - 10px); display: flex; overflow: hidden; box-sizing: border-box; }
   #settings-box h3 { font-size: 15px; margin-bottom: 14px; }
+  #settings-nav { width: 200px; flex-shrink: 0; border-right: 1px solid var(--border); padding: 20px 12px; overflow-y: auto; }
+  #settings-nav h3 { padding: 0 8px 14px; margin-bottom: 0; }
+  #settings-box .set-tabs { flex-direction: column; flex-wrap: nowrap; gap: 2px; margin-bottom: 0; }
+  #settings-box .set-tab { text-align: left; border-radius: 8px; }
+  #settings-content { flex: 1; padding: 20px 24px; overflow-y: auto; min-width: 0; }
   .set-section { margin-bottom: 14px; }
   .set-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px; }
   .set-row { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text); cursor: pointer; padding: 6px 0; }
@@ -316,6 +321,7 @@
 
 <div id="settings-overlay" class="hidden">
   <div id="settings-box">
+    <div id="settings-nav">
     <h3>Settings</h3>
     <div class="set-tabs">
       <button class="set-tab active" data-page="models">Models</button>
@@ -326,6 +332,8 @@
       <button class="set-tab" data-page="users">Users</button>
       <button class="set-tab" data-page="advanced">Advanced</button>
     </div>
+    </div>
+    <div id="settings-content">
     <div class="set-page" id="page-models">
     <div class="set-section">
       <div class="set-label">NVIDIA API key</div>
@@ -492,6 +500,7 @@
     <div id="edit-actions">
       <button id="settings-save-all" style="background:#2a4a3a;color:#d8f0e4">Save all</button>
       <button id="settings-close">Done</button>
+    </div>
     </div>
   </div>
 </div>
