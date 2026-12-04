@@ -323,6 +323,7 @@
       <button class="set-tab" data-page="tools">Tools</button>
       <button class="set-tab" data-page="memory">Memory</button>
       <button class="set-tab" data-page="general">General</button>
+      <button class="set-tab" data-page="users">Users</button>
       <button class="set-tab" data-page="advanced">Advanced</button>
     </div>
     <div class="set-page" id="page-models">
@@ -426,6 +427,23 @@
         <span id="update-status" class="set-hint"></span>
       </div>
       <div class="set-hint" style="margin-top:4px">Backs up .env and databases to backups/, pulls latest code, reinstalls dependencies, then restarts the server. Watch data/update.log for progress.</div>
+    </div>
+    </div>
+    <div class="set-page hidden" id="page-users">
+    <div class="set-section">
+      <div class="set-label">User accounts</div>
+      <div class="set-hint" style="margin-bottom:6px">Each account gets its own chats, projects, memory, uploads, and scheduled tasks. Admins see everything.</div>
+      <div id="user-list"></div>
+      <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
+        <input id="user-new-name" class="set-select" placeholder="username" style="flex:1;min-width:110px">
+        <input id="user-new-pass" class="set-select" type="password" placeholder="password (min 8 chars)" style="flex:1;min-width:110px">
+        <select id="user-new-role" class="set-select" style="width:90px">
+          <option value="user">user</option>
+          <option value="admin">admin</option>
+        </select>
+        <button id="user-add">Add</button>
+      </div>
+      <div id="user-status" class="set-hint"></div>
     </div>
     </div>
     <div class="set-page hidden" id="page-advanced">
@@ -552,6 +570,7 @@
   <footer id="sidebar-footer">
     <button class="icon" id="audit-btn" title="Security auditor">🛡</button>
     <button class="icon" id="settings-btn" title="Settings"><svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3"/><path d="M14 2v4M8 10v4M16 18v4"/></svg> Settings</button>
+    <button class="icon" id="logout-btn" title="Sign out">⏻</button>
     <span id="conn-status">Not connected</span>
   </footer>
 </div>
@@ -725,6 +744,71 @@ $('token-connect').onclick = async () => {
   }
 };
 $('token-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('token-connect').click(); });
+
+$('logout-btn').onclick = async () => {
+  try { await api('/auth/logout', { method: 'POST' }); } catch (e) { /* best-effort */ }
+  state.token = '';
+  state.userId = null;
+  state.isAdmin = false;
+  localStorage.removeItem('ai_token');
+  localStorage.removeItem('ai_user');
+  showLogin();
+};
+
+// ---------- User management (admin) ----------
+function _esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+async function loadUsers() {
+  const list = $('user-list');
+  try {
+    const data = await (await api('/auth/users')).json();
+    if (!data.users.length) {
+      list.innerHTML = '<div class="set-hint">No accounts yet.</div>';
+      return;
+    }
+    list.innerHTML = data.users.map(u => `
+      <div class="set-row" style="justify-content:space-between">
+        <span style="flex:1;min-width:0">
+          <strong>${_esc(u.username)}</strong>
+          <span class="set-hint"> ${_esc(u.role)} · joined ${_esc((u.created_at || '').slice(0, 10))}${u.id === state.userId ? ' · you' : ''}</span>
+        </span>
+        ${u.id !== state.userId ? `<button class="icon" data-user-del="${u.id}" title="Delete user">✕</button>` : ''}
+      </div>`).join('');
+    list.querySelectorAll('[data-user-del]').forEach(b => b.onclick = async () => {
+      if (!confirm('Delete this user? Their chats, projects, memory, uploads, and scheduled tasks will be deleted too.')) return;
+      try {
+        await api(`/auth/users/${b.dataset.userDel}`, { method: 'DELETE' });
+        $('user-status').textContent = 'User deleted.';
+      } catch (e) {
+        $('user-status').textContent = `Delete failed: ${e.message}`;
+      }
+      loadUsers();
+    });
+  } catch (e) {
+    list.innerHTML = `<div class="set-hint">Users error: ${e.message}</div>`;
+  }
+}
+
+$('user-add').onclick = async () => {
+  const username = $('user-new-name').value.trim();
+  const password = $('user-new-pass').value;
+  const role = $('user-new-role').value;
+  $('user-status').textContent = '';
+  try {
+    await api('/auth/users', {
+      method: 'POST',
+      body: JSON.stringify({ username, password, role }),
+    });
+    $('user-new-name').value = '';
+    $('user-new-pass').value = '';
+    $('user-status').textContent = `Account "${username}" created.`;
+    loadUsers();
+  } catch (e) {
+    $('user-status').textContent = `Create failed: ${e.message}`;
+  }
+};
 
 // ---------- Models ----------
 async function loadModels() {
@@ -2318,6 +2402,7 @@ document.querySelectorAll('.set-tab[data-page]').forEach(btn => {
   btn.onclick = () => {
     document.querySelectorAll('.set-tab[data-page]').forEach(b => b.classList.toggle('active', b === btn));
     document.querySelectorAll('#settings-box .set-page').forEach(p => p.classList.toggle('hidden', p.id !== 'page-' + btn.dataset.page));
+    if (btn.dataset.page === 'users') loadUsers();
   };
 });
 document.querySelectorAll('.audit-tabs .set-tab').forEach(btn => {
@@ -2564,6 +2649,7 @@ async function applyRole() {
     const d = await (await api('/auth/me')).json();
     const u = d.user || {};
     state.username = u.username || '';
+    state.userId = u.id ?? null;
     state.isAdmin = u.role === 'admin';
     $('conn-status').textContent = state.isAdmin ? 'Connected (admin)' : `Connected as ${state.username}`;
     if (!state.isAdmin) {
