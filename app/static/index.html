@@ -156,12 +156,12 @@
   #edit-send { background: var(--accent); color: #000; }
 
   #settings-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); display: flex; align-items: center; justify-content: center; z-index: 16; }
-  #settings-box { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 20px; width: min(480px, 92vw); max-height: 80vh; overflow-y: auto; }
+  #settings-box { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 20px; width: calc(100vw - 10px); height: calc(100vh - 10px); max-height: none; overflow-y: auto; box-sizing: border-box; }
   #settings-box h3 { font-size: 15px; margin-bottom: 14px; }
   .set-section { margin-bottom: 14px; }
   .set-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px; }
   .set-row { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text); cursor: pointer; padding: 6px 0; }
-  .set-tabs { display: flex; gap: 4px; margin-bottom: 14px; }
+  .set-tabs { display: flex; gap: 4px; margin-bottom: 14px; flex-wrap: wrap; }
   .set-tab { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 13px; padding: 5px 12px; border-radius: 8px; }
   .set-tab:hover { color: var(--text); background: #2a2a2a; }
   .set-tab.active { background: #2f2f2f; color: var(--text); font-weight: 600; }
