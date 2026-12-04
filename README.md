@@ -176,4 +176,8 @@ sample-files/homebrew-recipes.pdf
 - [x] Voice: STT (NIM ASR) + local TTS
 - [ ] PDF OCR / scanned-document support
 - [x] Android companion app
+- [x] Security auditor — GitHub repo monitoring, sandboxed SAST/secret/dependency scanning, AI triage + investigation
 - [ ] Multi-user accounts
+- [ ] Auditor: custom Semgrep rules and per-repo rule packs
+- [ ] Auditor: GitHub webhook auto-registration (currently manual setup)
+- [ ] Auditor: SARIF/report export and CI integrations
