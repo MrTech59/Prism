@@ -19,40 +19,53 @@ VALID_TYPES = {"daily", "interval"}
 # ---------- CRUD ----------
 
 
-def list_tasks() -> list[dict]:
+def list_tasks(user_id: int | None = None) -> list[dict]:
+    sql = "SELECT * FROM scheduled_tasks"
+    params: tuple = ()
+    if user_id is not None:
+        sql += " WHERE user_id = ?"
+        params = (user_id,)
     with get_db() as conn:
-        rows = conn.execute(
-            "SELECT * FROM scheduled_tasks ORDER BY id"
-        ).fetchall()
+        rows = conn.execute(sql + " ORDER BY id", params).fetchall()
     return [dict(r) for r in rows]
 
 
-def create_task(prompt: str, schedule_type: str, schedule_value: str) -> int:
+def create_task(prompt: str, schedule_type: str, schedule_value: str,
+                user_id: int | None = None) -> int:
     with get_db() as conn:
         cur = conn.execute(
-            "INSERT INTO scheduled_tasks (prompt, schedule_type, schedule_value) VALUES (?, ?, ?)",
-            (prompt, schedule_type, schedule_value),
+            "INSERT INTO scheduled_tasks (prompt, schedule_type, schedule_value, user_id) VALUES (?, ?, ?, ?)",
+            (prompt, schedule_type, schedule_value, user_id),
         )
         return cur.lastrowid
 
 
-def update_task(task_id: int, fields: dict) -> bool:
+def update_task(task_id: int, fields: dict, user_id: int | None = None) -> bool:
     allowed = {"prompt", "schedule_type", "schedule_value", "enabled"}
     sets = {k: v for k, v in fields.items() if k in allowed}
     if not sets:
         return False
     sql = ", ".join(f"{k} = ?" for k in sets)
+    where = "id = ?"
+    params: list = [*sets.values(), task_id]
+    if user_id is not None:
+        where += " AND user_id = ?"
+        params.append(user_id)
     with get_db() as conn:
         cur = conn.execute(
-            f"UPDATE scheduled_tasks SET {sql} WHERE id = ?",
-            (*sets.values(), task_id),
+            f"UPDATE scheduled_tasks SET {sql} WHERE {where}", params,
         )
         return cur.rowcount > 0
 
 
-def delete_task(task_id: int) -> bool:
+def delete_task(task_id: int, user_id: int | None = None) -> bool:
+    sql = "DELETE FROM scheduled_tasks WHERE id = ?"
+    params: tuple = (task_id,)
+    if user_id is not None:
+        sql += " AND user_id = ?"
+        params = (task_id, user_id)
     with get_db() as conn:
-        cur = conn.execute("DELETE FROM scheduled_tasks WHERE id = ?", (task_id,))
+        cur = conn.execute(sql, params)
         return cur.rowcount > 0
 
 
@@ -94,7 +107,7 @@ async def _run_task(task: dict) -> None:
     prompt = task["prompt"]
     title = f"⏰ {prompt[:50]}"
     try:
-        _conv_id, result = await headless.run_prompt(prompt, title=title)
+        _conv_id, result = await headless.run_prompt(prompt, title=title, user_id=task.get("user_id"))
         snippet = (result or "(empty response)")[:3500]
         await telegram.send_message(f"⏰ Scheduled task\n\n{prompt[:100]}\n\n{snippet}")
     except Exception as exc:  # noqa: BLE001

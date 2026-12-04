@@ -7,10 +7,10 @@ import asyncio
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from ..auth import require_auth
+from ..auth import require_admin
 from ..settings_store import get_app_setting
 
-router = APIRouter(prefix="/workspace", tags=["workspace"], dependencies=[Depends(require_auth)])
+router = APIRouter(prefix="/workspace", tags=["workspace"], dependencies=[Depends(require_admin)])
 
 WORKSPACE_HOST_DIR = "/opt/prism-workspace"
 MAX_FILE = 200_000

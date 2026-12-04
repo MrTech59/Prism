@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from ..auth import require_auth
+from ..auth import current_user, require_auth, scope_clause
 from ..config import get_settings
 from ..db import get_db
 from ..services import auditor, codeexec, documents, mcp_manager, memory, nim, tracking
@@ -210,22 +210,25 @@ def _attachments_have_images(attachment_ids: list[int]) -> bool:
     return any(r["mime"] in IMAGE_MIMES for r in rows)
 
 
-def _validate_attachments(attachment_ids: list[int]) -> None:
+def _validate_attachments(attachment_ids: list[int], user: dict) -> None:
     if not attachment_ids:
         return
+    uid = _uid(user)
     with get_db() as conn:
         rows = conn.execute(
-            f"SELECT mime, filename FROM attachments WHERE id IN ({','.join('?' * len(attachment_ids))})",
+            f"SELECT mime, filename, user_id FROM attachments WHERE id IN ({','.join('?' * len(attachment_ids))})",
             attachment_ids,
         ).fetchall()
     if len(rows) != len(set(attachment_ids)):
         raise HTTPException(status_code=400, detail="Attachment not found")
     for r in rows:
+        if uid is not None and r["user_id"] != uid:
+            raise HTTPException(status_code=404, detail="Attachment not found")
         if r["mime"] not in IMAGE_MIMES and not documents.is_document(r["mime"], r["filename"]):
             raise HTTPException(status_code=400, detail=f"Unsupported attachment type: {r['filename']}")
 
 
-async def _stream_reply(request: ChatRequest, conversation_id: int):
+async def _stream_reply(request: ChatRequest, conversation_id: int, user: dict):
     include_images = _attachments_have_images(
         request.attachments
     ) or bool(IMAGE_MENTION_RE.search(request.message))
@@ -267,7 +270,7 @@ async def _stream_reply(request: ChatRequest, conversation_id: int):
         emitted = False
         tool_rounds = 0
         convo = list(messages)
-        mem_block = memory.system_block(request.message) if not include_images else None
+        mem_block = memory.system_block(request.message, _uid(user)) if not include_images else None
         if mem_block:
             convo.insert(0, {"role": "system", "content": mem_block})
         try:
@@ -316,7 +319,7 @@ async def _stream_reply(request: ChatRequest, conversation_id: int):
                         await av.wait_if_intervening()
                         yield f"data: {json.dumps({'reasoning': '▶ Agent resumed.'})}\n\n"
                     if name.startswith("memory__"):
-                        result = memory.handle_tool(name, arguments)
+                        result = memory.handle_tool(name, arguments, _uid(user))
                     elif name == "run_code":
                         result = {"ok": True, "content": await codeexec.run_code(str(arguments.get("code", "")))}
                     elif name == "run_shell":
@@ -369,25 +372,38 @@ async def _notify_telegram(conversation_id: int, full_response: str, failed: boo
         log.warning("telegram notify failed: %r", exc)
 
 
-def _resolve_conversation(conversation_id: int | None) -> int:
+def _uid(user: dict) -> int | None:
+    return None if user.get("role") == "admin" else user["id"]
+
+
+def _conv_exists_for_user(conversation_id: int, user: dict) -> bool:
+    frag, params = scope_clause(user, "user_id")
+    clauses = [c for c in (frag, "id = ?") if c]
+    with get_db() as conn:
+        return conn.execute(
+            f"SELECT 1 FROM conversations WHERE {' AND '.join(clauses)}",
+            (*params, conversation_id),
+        ).fetchone() is not None
+
+
+def _resolve_conversation(conversation_id: int | None, user: dict) -> int:
     if conversation_id is None:
         with get_db() as conn:
-            cur = conn.execute("INSERT INTO conversations (title) VALUES ('New chat')")
+            cur = conn.execute(
+                "INSERT INTO conversations (title, user_id) VALUES ('New chat', ?)",
+                (_uid(user),),
+            )
             return cur.lastrowid
-    with get_db() as conn:
-        exists = conn.execute(
-            "SELECT 1 FROM conversations WHERE id = ?", (conversation_id,)
-        ).fetchone()
-    if not exists:
+    if not _conv_exists_for_user(conversation_id, user):
         raise HTTPException(status_code=404, detail="Conversation not found")
     return conversation_id
 
 
 @router.post("/completions")
-async def chat(request: ChatRequest):
+async def chat(request: ChatRequest, user: dict = Depends(current_user)):
     if not request.message.strip() and not request.attachments and request.edit_message_id is None:
         raise HTTPException(status_code=400, detail="Message or attachment required")
-    _validate_attachments(request.attachments)
+    _validate_attachments(request.attachments, user)
 
     if request.edit_message_id is not None:
         with get_db() as conn:
@@ -398,6 +414,8 @@ async def chat(request: ChatRequest):
             if not row or row["role"] != "user":
                 raise HTTPException(status_code=400, detail="Can only edit user messages")
             conversation_id = row["conversation_id"]
+            if not _conv_exists_for_user(conversation_id, user):
+                raise HTTPException(status_code=404, detail="Conversation not found")
             conn.execute(
                 "UPDATE messages SET content = ? WHERE id = ?",
                 (request.message, request.edit_message_id),
@@ -413,13 +431,13 @@ async def chat(request: ChatRequest):
                 )
         _link_attachments(request.edit_message_id, request.attachments)
     else:
-        conversation_id = _resolve_conversation(request.conversation_id)
+        conversation_id = _resolve_conversation(request.conversation_id, user)
         msg_id = _save_message(conversation_id, "user", request.message)
         _link_attachments(msg_id, request.attachments)
 
     if request.stream:
         return StreamingResponse(
-            _stream_reply(request, conversation_id),
+            _stream_reply(request, conversation_id, user),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
@@ -433,13 +451,10 @@ class RegenRequest(BaseModel):
 
 
 @router.post("/{conversation_id}/regenerate")
-async def regenerate(conversation_id: int, request: RegenRequest):
+async def regenerate(conversation_id: int, request: RegenRequest, user: dict = Depends(current_user)):
+    if not _conv_exists_for_user(conversation_id, user):
+        raise HTTPException(status_code=404, detail="Conversation not found")
     with get_db() as conn:
-        exists = conn.execute(
-            "SELECT 1 FROM conversations WHERE id = ?", (conversation_id,)
-        ).fetchone()
-        if not exists:
-            raise HTTPException(status_code=404, detail="Conversation not found")
         row = conn.execute(
             "SELECT id, content FROM messages WHERE conversation_id = ? AND role = 'user' "
             "ORDER BY id DESC LIMIT 1",
@@ -468,20 +483,17 @@ async def regenerate(conversation_id: int, request: RegenRequest):
         attachments=att_ids,
     )
     return StreamingResponse(
-        _stream_reply(chat_req, conversation_id),
+        _stream_reply(chat_req, conversation_id, user),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
 
 
 @router.get("/{conversation_id}/messages", response_model=list[MessageOut])
-def list_messages(conversation_id: int, limit: int = 100):
+def list_messages(conversation_id: int, limit: int = 100, user: dict = Depends(current_user)):
+    if not _conv_exists_for_user(conversation_id, user):
+        raise HTTPException(status_code=404, detail="Conversation not found")
     with get_db() as conn:
-        exists = conn.execute(
-            "SELECT 1 FROM conversations WHERE id = ?", (conversation_id,)
-        ).fetchone()
-        if not exists:
-            raise HTTPException(status_code=404, detail="Conversation not found")
         rows = conn.execute(
             "SELECT id, role, content, model, created_at FROM messages "
             "WHERE conversation_id = ? ORDER BY id DESC LIMIT ?",

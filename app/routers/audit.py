@@ -8,10 +8,10 @@ bearer token; authenticity is proven by the HMAC-SHA256 signature.
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from ..auth import require_auth
+from ..auth import require_admin
 from ..services import audit_store, auditor
 
-router = APIRouter(prefix="/audit", tags=["audit"], dependencies=[Depends(require_auth)])
+router = APIRouter(prefix="/audit", tags=["audit"], dependencies=[Depends(require_admin)])
 webhook_router = APIRouter(prefix="/audit", tags=["audit"])
 
 

@@ -8,6 +8,7 @@ saves the user message, consumes the normal streaming pipeline
 import json
 import logging
 
+from ..auth import LEGACY_ADMIN
 from ..db import get_db
 from ..routers.chat import ChatRequest, _resolve_conversation, _save_message, _stream_reply
 
@@ -16,7 +17,19 @@ log = logging.getLogger(__name__)
 running = 0  # in-flight headless runs (for /status)
 
 
-async def run_prompt(text: str, title: str | None = None) -> tuple[int, str]:
+def _user_for(user_id: int | None) -> dict:
+    """Map a stored user_id to a request-user dict.
+
+    None (legacy/admin-owned tasks) runs as the virtual admin; a real
+    id runs scoped to that user.
+    """
+    if user_id is None:
+        return LEGACY_ADMIN
+    return {"id": user_id, "username": "", "role": "user", "legacy": False}
+
+
+async def run_prompt(text: str, title: str | None = None,
+                     user_id: int | None = None) -> tuple[int, str]:
     """Run `text` as a user message with full tool support.
 
     Returns (conversation_id, final_reply_text). Notifications are
@@ -26,7 +39,8 @@ async def run_prompt(text: str, title: str | None = None) -> tuple[int, str]:
     global running
     running += 1
     try:
-        conv_id = _resolve_conversation(None)
+        user = _user_for(user_id)
+        conv_id = _resolve_conversation(None, user)
         if title:
             with get_db() as conn:
                 conn.execute(
@@ -37,7 +51,7 @@ async def run_prompt(text: str, title: str | None = None) -> tuple[int, str]:
         req = ChatRequest(message=text, stream=True, telegram_notify=False)
         full = ""
         error = None
-        async for chunk in _stream_reply(req, conv_id):
+        async for chunk in _stream_reply(req, conv_id, user):
             for line in chunk.splitlines():
                 if not line.startswith("data:"):
                     continue

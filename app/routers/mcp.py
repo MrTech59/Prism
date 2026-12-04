@@ -4,11 +4,11 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from ..auth import require_auth
+from ..auth import require_admin
 from ..services import mcp_manager
 from ..settings_store import get_app_setting
 
-router = APIRouter(prefix="/mcp", tags=["mcp"], dependencies=[Depends(require_auth)])
+router = APIRouter(prefix="/mcp", tags=["mcp"], dependencies=[Depends(require_admin)])
 
 _NAME_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 

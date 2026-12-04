@@ -159,6 +159,20 @@ CREATE TABLE IF NOT EXISTS audit_webhook_events (
     received_at TEXT NOT NULL DEFAULT (datetime('now')),
     processed INTEGER NOT NULL DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL UNIQUE,
+    pass_hash TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin', 'user')),
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS auth_tokens (
+    token TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 """
 
 
@@ -188,3 +202,9 @@ def init_db() -> None:
         cols = [r["name"] for r in conn.execute("PRAGMA table_info(conversations)")]
         if "project_id" not in cols:
             conn.execute("ALTER TABLE conversations ADD COLUMN project_id INTEGER")
+        # multi-user: NULL user_id = legacy/admin-owned rows
+        for table in ("conversations", "projects", "memories",
+                      "scheduled_tasks", "attachments"):
+            tcols = [r["name"] for r in conn.execute(f"PRAGMA table_info({table})")]
+            if "user_id" not in tcols:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN user_id INTEGER")

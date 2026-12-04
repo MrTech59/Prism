@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from ..auth import require_auth
+from ..auth import current_user, require_auth
 from ..config import get_settings
 from ..db import get_db
 from ..services import documents
@@ -31,11 +31,16 @@ def _upload_dir() -> Path:
 
 
 @router.get("", response_model=list[AttachmentOut])
-def list_uploads(limit: int = 200):
+def list_uploads(limit: int = 200, user: dict = Depends(current_user)):
+    uid = None if user.get("role") == "admin" else user["id"]
+    sql = "SELECT id, filename, mime, size FROM attachments"
+    params: tuple = ()
+    if uid is not None:
+        sql += " WHERE user_id = ?"
+        params = (uid,)
     with get_db() as conn:
         rows = conn.execute(
-            "SELECT id, filename, mime, size FROM attachments ORDER BY id DESC LIMIT ?",
-            (limit,),
+            sql + " ORDER BY id DESC LIMIT ?", (*params, limit),
         ).fetchall()
     return [
         AttachmentOut(
@@ -50,7 +55,7 @@ def list_uploads(limit: int = 200):
 
 
 @router.post("", response_model=AttachmentOut, status_code=201)
-async def upload_file(file: UploadFile):
+async def upload_file(file: UploadFile, user: dict = Depends(current_user)):
     if file.content_type not in ALLOWED_MIMES and not documents.is_document(
         file.content_type, file.filename
     ):
@@ -68,10 +73,11 @@ async def upload_file(file: UploadFile):
     stored_name = f"{uuid.uuid4().hex}{ext}"
     (_upload_dir() / stored_name).write_bytes(data)
 
+    uid = None if user.get("role") == "admin" else user["id"]
     with get_db() as conn:
         cur = conn.execute(
-            "INSERT INTO attachments (filename, stored_name, mime, size) VALUES (?, ?, ?, ?)",
-            (file.filename or stored_name, stored_name, file.content_type, len(data)),
+            "INSERT INTO attachments (filename, stored_name, mime, size, user_id) VALUES (?, ?, ?, ?, ?)",
+            (file.filename or stored_name, stored_name, file.content_type, len(data), uid),
         )
         att_id = cur.lastrowid
 
@@ -84,9 +90,33 @@ async def upload_file(file: UploadFile):
     )
 
 
+def _can_access_attachment(conn, attachment_id: int, user: dict) -> bool:
+    """Owner, admin, or anyone whose conversation links this attachment."""
+    if user.get("role") == "admin":
+        return True
+    uid = user["id"]
+    row = conn.execute(
+        "SELECT user_id FROM attachments WHERE id = ?", (attachment_id,)
+    ).fetchone()
+    if not row:
+        return False
+    if row["user_id"] == uid:
+        return True
+    linked = conn.execute(
+        "SELECT 1 FROM message_attachments ma "
+        "JOIN messages m ON m.id = ma.message_id "
+        "JOIN conversations c ON c.id = m.conversation_id "
+        "WHERE ma.attachment_id = ? AND c.user_id = ? LIMIT 1",
+        (attachment_id, uid),
+    ).fetchone()
+    return linked is not None
+
+
 @router.get("/{attachment_id}/file")
-def get_file(attachment_id: int):
+def get_file(attachment_id: int, user: dict = Depends(current_user)):
     with get_db() as conn:
+        if not _can_access_attachment(conn, attachment_id, user):
+            raise HTTPException(status_code=404, detail="Attachment not found")
         row = conn.execute(
             "SELECT stored_name, mime FROM attachments WHERE id = ?", (attachment_id,)
         ).fetchone()

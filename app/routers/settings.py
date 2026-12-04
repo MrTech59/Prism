@@ -8,7 +8,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from ..auth import require_auth
+from ..auth import require_admin, require_auth
 from ..config import get_settings
 from ..services import nim
 from ..settings_store import get_app_setting, set_app_setting
@@ -72,7 +72,7 @@ def get_settings_view():
 
 
 @router.put("")
-def update_settings(body: SettingsIn):
+def update_settings(body: SettingsIn, admin: dict = Depends(require_admin)):
     if body.primary_model is not None:
         set_app_setting("primary_model", body.primary_model.strip())
     if body.secondary_model is not None:
@@ -112,7 +112,7 @@ _IMAGES_TTL = 60
 
 
 @router.get("/docker-images")
-async def docker_images():
+async def docker_images(admin: dict = Depends(require_admin)):
     """List docker images available on the remote code-exec host."""
     global _images_cache
     now = time.time()
@@ -260,7 +260,7 @@ async def _schedule_restart(unit: str, log) -> None:
 
 
 @router.post("/update")
-async def trigger_update():
+async def trigger_update(admin: dict = Depends(require_admin)):
     global _update_running
     if not (REPO_ROOT / ".git").exists():
         raise HTTPException(status_code=400, detail="Not a git checkout — update manually")

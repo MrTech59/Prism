@@ -1,0 +1,196 @@
+"""Tests for multi-user accounts: registration, login, scoping, admin gating.
+
+Run: python -m pytest tests/test_auth.py -v
+"""
+
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+_tmp = tempfile.mkdtemp(prefix="prism-auth-test-")
+os.environ["DATABASE_URL"] = f"sqlite:///{Path(_tmp) / 'test.db'}"
+os.environ["UPLOAD_DIR"] = str(Path(_tmp) / "uploads")
+os.environ["API_TOKEN"] = "legacy-admin-token"
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app.config import get_settings  # noqa: E402
+get_settings.cache_clear()
+from app.db import get_db, init_db  # noqa: E402
+init_db()
+
+from app.main import app  # noqa: E402
+
+TABLES = ("conversations", "projects", "memories", "scheduled_tasks",
+          "attachments", "users", "auth_tokens")
+
+
+def _clean():
+    with get_db() as conn:
+        for t in TABLES:
+            conn.execute(f"DELETE FROM {t}")
+
+
+def _client():
+    return TestClient(app)
+
+
+def _register(c, username, password="password123"):
+    r = c.post("/auth/register", json={"username": username, "password": password})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _h(token):
+    return {"Authorization": f"Bearer {token}"}
+
+
+def test_first_user_is_admin():
+    _clean()
+    with _client() as c:
+        d = _register(c, "firstadmin")
+        assert d["user"]["role"] == "admin"
+        r = c.get("/auth/me", headers=_h(d["token"]))
+        assert r.json()["user"]["username"] == "firstadmin"
+
+
+def test_second_user_is_regular():
+    _clean()
+    with _client() as c:
+        _register(c, "boss")
+        d = _register(c, "regular")
+        assert d["user"]["role"] == "user"
+
+
+def test_login_and_bad_password():
+    _clean()
+    with _client() as c:
+        _register(c, "alice")
+        ok = c.post("/auth/login", json={"username": "alice", "password": "password123"})
+        assert ok.status_code == 200 and ok.json()["token"]
+        bad = c.post("/auth/login", json={"username": "alice", "password": "wrongpass1"})
+        assert bad.status_code == 401
+        missing = c.post("/auth/login", json={"username": "nobody", "password": "password123"})
+        assert missing.status_code == 401
+
+
+def test_logout_revokes_token():
+    _clean()
+    with _client() as c:
+        d = _register(c, "carol")
+        tok = d["token"]
+        assert c.post("/auth/logout", headers=_h(tok)).status_code == 200
+        assert c.get("/auth/me", headers=_h(tok)).status_code == 401
+
+
+def test_legacy_token_is_admin():
+    _clean()
+    with _client() as c:
+        r = c.get("/conversations", headers=_h("legacy-admin-token"))
+        assert r.status_code == 200
+        r = c.get("/audit/repos", headers=_h("legacy-admin-token"))
+        assert r.status_code == 200  # admin can access admin routes
+
+
+def test_conversation_isolation():
+    _clean()
+    with _client() as c:
+        a = _register(c, "usera")["token"]
+        b = _register(c, "userb")["token"]
+        conv = c.post("/conversations", headers=_h(a)).json()
+        cid = conv["id"]
+        # B cannot see or touch A's conversation
+        assert all(x["id"] != cid for x in c.get("/conversations", headers=_h(b)).json())
+        assert c.get(f"/conversations/{cid}", headers=_h(b)).status_code == 404
+        assert c.patch(f"/conversations/{cid}", headers=_h(b),
+                       json={"title": "hax"}).status_code == 404
+        assert c.delete(f"/conversations/{cid}", headers=_h(b)).status_code == 404
+        assert c.get(f"/chat/{cid}/messages", headers=_h(b)).status_code == 404
+        # A still can
+        assert c.get(f"/conversations/{cid}", headers=_h(a)).status_code == 200
+
+
+def test_admin_sees_all_conversations():
+    _clean()
+    with _client() as c:
+        a = _register(c, "usera")["token"]
+        cid = c.post("/conversations", headers=_h(a)).json()["id"]
+        admin = _register(c, "theboss")["token"]  # first user? no — usera was first
+        # theboss is 'user' role here; use legacy token for admin check
+        r = c.get("/conversations", headers=_h("legacy-admin-token"))
+        assert any(x["id"] == cid for x in r.json())
+
+
+def test_memory_isolation():
+    _clean()
+    with _client() as c:
+        a = _register(c, "usera")["token"]
+        b = _register(c, "userb")["token"]
+        c.post("/memory", headers=_h(a), json={"content": "alice likes tea"})
+        mems_a = c.get("/memory", headers=_h(a)).json()["memories"]
+        mems_b = c.get("/memory", headers=_h(b)).json()["memories"]
+        assert len(mems_a) == 1 and "tea" in mems_a[0]["content"]
+        assert mems_b == []
+        # B cannot delete A's memory
+        mid = mems_a[0]["id"]
+        assert c.delete(f"/memory/{mid}", headers=_h(b)).status_code == 404
+
+
+def test_projects_isolation():
+    _clean()
+    with _client() as c:
+        a = _register(c, "usera")["token"]
+        b = _register(c, "userb")["token"]
+        pid = c.post("/projects", headers=_h(a), json={"name": "secret"}).json()["id"]
+        projs_b = c.get("/projects", headers=_h(b)).json()["projects"]
+        assert projs_b == []
+        assert c.delete(f"/projects/{pid}", headers=_h(b)).status_code == 404
+
+
+def test_schedule_isolation():
+    _clean()
+    with _client() as c:
+        a = _register(c, "usera")["token"]
+        b = _register(c, "userb")["token"]
+        tid = c.post("/schedule", headers=_h(a), json={
+            "prompt": "check stuff", "schedule_type": "interval",
+            "schedule_value": "60"}).json()["id"]
+        assert c.get("/schedule", headers=_h(b)).json()["tasks"] == []
+        assert c.delete(f"/schedule/{tid}", headers=_h(b)).status_code == 404
+
+
+def test_admin_routes_forbidden_for_users():
+    _clean()
+    with _client() as c:
+        u = _register(c, "pleb")["token"]  # first user -> admin actually; make second
+        u2 = _register(c, "pleb2")["token"]
+        for path in ("/audit/repos", "/mcp/servers", "/workspace/files"):
+            assert c.get(path, headers=_h(u2)).status_code == 403, path
+        # settings PUT forbidden, GET allowed
+        assert c.put("/settings", headers=_h(u2),
+                     json={"primary_model": "x"}).status_code == 403
+        assert c.get("/settings", headers=_h(u2)).status_code == 200
+
+
+def test_duplicate_username_rejected():
+    _clean()
+    with _client() as c:
+        _register(c, "dupe")
+        r = c.post("/auth/register", json={"username": "dupe", "password": "password123"})
+        assert r.status_code == 409
+
+
+def test_weak_password_rejected():
+    _clean()
+    with _client() as c:
+        r = c.post("/auth/register", json={"username": "weak", "password": "short"})
+        assert r.status_code == 400
+
+
+def test_chat_completions_requires_auth():
+    _clean()
+    with _client() as c:
+        assert c.post("/chat/completions", json={"message": "hi"}).status_code == 401

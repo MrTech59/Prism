@@ -19,31 +19,42 @@ def _words(text: str) -> set[str]:
     return {w for w in _WORD_RE.findall(text.lower()) if len(w) > 3 and w not in _STOP}
 
 
-def list_all() -> list[dict]:
+def list_all(user_id: int | None = None) -> list[dict]:
+    sql = "SELECT * FROM memories"
+    params: tuple = ()
+    if user_id is not None:
+        sql += " WHERE user_id = ?"
+        params = (user_id,)
     with get_db() as conn:
-        rows = conn.execute("SELECT * FROM memories ORDER BY id").fetchall()
+        rows = conn.execute(sql + " ORDER BY id", params).fetchall()
     return [dict(r) for r in rows]
 
 
-def save(content: str) -> int:
+def save(content: str, user_id: int | None = None) -> int:
     content = content.strip()
     if not content:
         return 0
     with get_db() as conn:
-        cur = conn.execute("INSERT INTO memories (content) VALUES (?)", (content,))
+        cur = conn.execute(
+            "INSERT INTO memories (content, user_id) VALUES (?, ?)", (content, user_id))
         return cur.lastrowid
 
 
-def delete(memory_id: int) -> bool:
+def delete(memory_id: int, user_id: int | None = None) -> bool:
+    sql = "DELETE FROM memories WHERE id = ?"
+    params: tuple = (memory_id,)
+    if user_id is not None:
+        sql += " AND user_id = ?"
+        params = (memory_id, user_id)
     with get_db() as conn:
-        cur = conn.execute("DELETE FROM memories WHERE id = ?", (memory_id,))
+        cur = conn.execute(sql, params)
         return cur.rowcount > 0
 
 
-def relevant(query: str, limit: int = 20) -> list[dict]:
+def relevant(query: str, limit: int = 20, user_id: int | None = None) -> list[dict]:
     """Score memories by keyword overlap with the query plus a recency
     bonus, return the top matches and bump their usage stats."""
-    mems = list_all()
+    mems = list_all(user_id)
     if not mems:
         return []
     qwords = _words(query)
@@ -70,8 +81,8 @@ def relevant(query: str, limit: int = 20) -> list[dict]:
     return picked
 
 
-def system_block(query: str) -> str | None:
-    mems = relevant(query)
+def system_block(query: str, user_id: int | None = None) -> str | None:
+    mems = relevant(query, user_id=user_id)
     if not mems:
         return None
     lines = "\n".join(f"- {m['content']}" for m in mems)
@@ -81,22 +92,22 @@ def system_block(query: str) -> str | None:
     )
 
 
-def handle_tool(name: str, args: dict) -> dict:
+def handle_tool(name: str, args: dict, user_id: int | None = None) -> dict:
     """Execute a memory__* tool call. Returns the MCP-style result dict."""
     try:
         if name == "memory__save":
             content = str(args.get("content", "")).strip()
             if not content:
                 return {"ok": False, "error": "content is required"}
-            mid = save(content)
+            mid = save(content, user_id)
             return {"ok": True, "content": f"Memory saved (id {mid}): {content[:120]}"}
         if name == "memory__delete":
             mid = int(args.get("id", 0))
-            if delete(mid):
+            if delete(mid, user_id):
                 return {"ok": True, "content": f"Memory {mid} deleted."}
             return {"ok": False, "error": f"Memory {mid} not found."}
         if name == "memory__list":
-            mems = list_all()
+            mems = list_all(user_id)
             if not mems:
                 return {"ok": True, "content": "No memories stored."}
             return {"ok": True, "content": "\n".join(f"[{m['id']}] {m['content']}" for m in mems)}

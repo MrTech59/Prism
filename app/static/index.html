@@ -198,6 +198,9 @@
   #login-box h2 { margin-bottom: 16px; font-size: 18px; }
   #login-box input { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border); background: #2a2a2a; color: var(--text); margin-bottom: 14px; }
   #login-box button { width: 100%; padding: 10px; border-radius: 8px; border: none; background: var(--accent); color: #000; font-weight: 600; cursor: pointer; }
+  #login-box button.ghost-btn { background: transparent; color: var(--accent); border: 1px solid var(--accent); margin-top: 8px; font-weight: 400; }
+  .login-hint { text-align: center; margin-top: 10px; font-size: 12px; color: var(--muted); }
+  .login-hint a { color: var(--accent); text-decoration: none; cursor: pointer; }
   .hidden { display: none !important; }
 
   #empty-state { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--muted); gap: 8px; }
@@ -289,8 +292,19 @@
 <div id="login-overlay">
   <div id="login-box">
     <h2><svg class="brand-sm" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.4 7.6a2 2 0 0 0 1.3 1.3L23 13l-7.3 2.1a2 2 0 0 0-1.3 1.3L12 24l-2.4-7.6a2 2 0 0 0-1.3-1.3L1 13l7.3-2.1a2 2 0 0 0 1.3-1.3Z"/></svg>Prism</h2>
-    <input id="token-input" type="password" placeholder="API token" autocomplete="off">
-    <button id="login-btn">Connect</button>
+    <div id="login-user-wrap">
+      <input id="login-user" placeholder="username" autocomplete="username">
+      <input id="login-pass" type="password" placeholder="password (min 8 chars)" autocomplete="current-password">
+      <button id="login-btn">Sign in</button>
+      <button id="register-btn" class="ghost-btn">Create account</button>
+      <div class="login-hint"><a href="#" id="token-login">use server token instead</a></div>
+    </div>
+    <div id="token-wrap" class="hidden">
+      <input id="token-input" type="password" placeholder="API token" autocomplete="off">
+      <button id="token-connect">Connect</button>
+      <div class="login-hint"><a href="#" id="user-login">use account login instead</a></div>
+    </div>
+    <div id="login-error" class="login-hint" style="color:#c0392b"></div>
   </div>
 </div>
 
@@ -652,29 +666,65 @@ function showLogin() {
   $('login-overlay').classList.remove('hidden');
   $('conn-status').textContent = 'Not connected';
 }
-$('login-btn').onclick = async () => {
+function _acceptLogin(token) {
+  state.token = token;
+  localStorage.setItem('ai_token', state.token);
+  $('login-overlay').classList.add('hidden');
+  boot();
+}
+
+function _loginError(msg) {
+  $('login-error').textContent = msg || '';
+}
+
+async function _accountAuth(path) {
+  const username = $('login-user').value.trim();
+  const password = $('login-pass').value;
+  _loginError('');
+  try {
+    const res = await fetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password }),
+    });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(d.detail || `HTTP ${res.status}`);
+    localStorage.setItem('ai_user', d.user?.username || '');
+    _acceptLogin(d.token);
+  } catch (e) {
+    _loginError(e.message === 'Failed to fetch' ? 'Cannot reach the server.' : e.message);
+  }
+}
+
+$('login-btn').onclick = () => _accountAuth('/auth/login');
+$('register-btn').onclick = () => _accountAuth('/auth/register');
+$('login-pass').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('login-btn').click(); });
+$('token-login').onclick = (e) => {
+  e.preventDefault();
+  $('login-user-wrap').classList.add('hidden');
+  $('token-wrap').classList.remove('hidden');
+};
+$('user-login').onclick = (e) => {
+  e.preventDefault();
+  $('token-wrap').classList.add('hidden');
+  $('login-user-wrap').classList.remove('hidden');
+};
+$('token-connect').onclick = async () => {
   state.token = $('token-input').value.trim();
+  _loginError('');
   try {
     const res = await fetch('/chat/models', {
       headers: { 'Authorization': `Bearer ${state.token}` },
     });
-    if (res.status === 401) {
-      alert('Invalid token — the password was rejected by the server.');
-      return;
-    }
-    if (!res.ok) {
-      alert(`Server error ${res.status}: ${(await res.text()).slice(0, 200)}`);
-      return;
-    }
-    localStorage.setItem('ai_token', state.token);
-    $('login-overlay').classList.add('hidden');
-    $('conn-status').textContent = 'Connected';
-    boot();
+    if (res.status === 401) { _loginError('Invalid token — the password was rejected by the server.'); return; }
+    if (!res.ok) { _loginError(`Server error ${res.status}: ${(await res.text()).slice(0, 200)}`); return; }
+    localStorage.setItem('ai_user', 'admin');
+    _acceptLogin(state.token);
   } catch (e) {
-    alert(`Cannot reach the server: ${e.message}\n\nCheck the URL and that the ai-server service is running.`);
+    _loginError(`Cannot reach the server: ${e.message}`);
   }
 };
-$('token-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('login-btn').click(); });
+$('token-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('token-connect').click(); });
 
 // ---------- Models ----------
 async function loadModels() {
@@ -2509,14 +2559,28 @@ $('audit-overlay').addEventListener('click', (e) => {
 });
 
 // ---------- Boot ----------
+async function applyRole() {
+  try {
+    const d = await (await api('/auth/me')).json();
+    const u = d.user || {};
+    state.username = u.username || '';
+    state.isAdmin = u.role === 'admin';
+    $('conn-status').textContent = state.isAdmin ? 'Connected (admin)' : `Connected as ${state.username}`;
+    if (!state.isAdmin) {
+      $('audit-btn').classList.add('hidden');
+      $('settings-btn').classList.add('hidden');
+    }
+  } catch (e) { /* non-fatal */ }
+}
+
 async function boot() {
   try {
     await loadModels();
     await loadVoices();
     await loadConversations();
     auditFromHash();
+    await applyRole();
     $('login-overlay').classList.add('hidden');
-    $('conn-status').textContent = 'Connected';
   } catch (e) {
     showLogin();
   }
