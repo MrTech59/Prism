@@ -432,6 +432,13 @@
     </div>
     </div>
     <div class="set-page hidden" id="page-general">
+    <div class="set-section">
+      <div class="set-label">Your account</div>
+      <div class="set-row" style="justify-content:space-between">
+        <span class="set-hint" id="pw-account-name">Signed in</span>
+        <button class="set-btn secondary" id="pw-open">Change password</button>
+      </div>
+    </div>
     <label class="set-row" title="Read replies aloud automatically">
       <input type="checkbox" id="auto-speak"> Auto-speak replies
     </label>
@@ -451,7 +458,7 @@
       </div>
       <div id="sched-status" class="set-hint"></div>
     </div>
-    <div class="set-section" style="margin-top:16px">
+    <div class="set-section admin-only" style="margin-top:16px">
       <div class="set-label">Updates</div>
       <div class="set-hint" style="margin-bottom:6px">Installed version: <code id="app-version">…</code></div>
       <div class="set-row" style="gap:8px;align-items:center">
@@ -462,13 +469,6 @@
     </div>
     </div>
     <div class="set-page hidden" id="page-users">
-    <div class="set-section">
-      <div class="set-label">Your account</div>
-      <div class="set-row" style="justify-content:space-between">
-        <span class="set-hint" id="pw-account-name">Signed in</span>
-        <button class="set-btn secondary" id="pw-open">Change password</button>
-      </div>
-    </div>
     <div class="set-section">
       <div class="set-label">User accounts</div>
       <div class="set-hint" style="margin-bottom:6px">Each account gets its own chats, projects, memory, uploads, and scheduled tasks. Admins see everything.</div>
@@ -1905,7 +1905,11 @@ function autoResize() {
   composer.style.height = Math.min(composer.scrollHeight, 200) + 'px';
 }
 $('send-btn').onclick = send;
-$('settings-btn').onclick = () => { $('settings-overlay').classList.remove('hidden'); loadSettingsPanel(); };
+$('settings-btn').onclick = () => {
+  $('settings-overlay').classList.remove('hidden');
+  loadSettingsPanel();
+  if (!state.isAdmin) document.querySelector('.set-tab[data-page="memory"]')?.click();
+};
 $('settings-close').onclick = () => $('settings-overlay').classList.add('hidden');
 $('settings-x').onclick = () => $('settings-overlay').classList.add('hidden');
 document.addEventListener('keydown', (e) => {
@@ -2923,11 +2927,12 @@ async function applyRole() {
     $('pw-account-name').textContent = state.username ? `Signed in as ${state.username}` : 'Signed in';
     $('pw-open').style.display = state.userId == null ? 'none' : '';
     $('conn-status').textContent = state.isAdmin ? 'Connected (admin)' : `Connected as ${state.username}`;
-    if (!state.isAdmin) {
-      $('settings-btn').classList.add('hidden');
-    } else {
-      $('settings-btn').classList.remove('hidden');
-    }
+    // settings is available to everyone; non-admins get a cut-down set
+    $('settings-btn').classList.remove('hidden');
+    const NONADMIN_TABS = ['models', 'voice', 'tools', 'users', 'advanced'];
+    document.querySelectorAll('.set-tab[data-page]').forEach(t =>
+      t.classList.toggle('hidden', !state.isAdmin && NONADMIN_TABS.includes(t.dataset.page)));
+    $('settings-save-all').classList.toggle('hidden', !state.isAdmin);
     document.querySelectorAll('.admin-only').forEach(el =>
       el.classList.toggle('hidden', !state.isAdmin));
   } catch (e) { /* non-fatal */ }
