@@ -33,8 +33,12 @@ fun ServerSettingsDialog(onDismiss: () -> Unit, onSaved: () -> Unit = {}) {
     var savedTick by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
+    var isAdmin by remember { mutableStateOf<Boolean?>(null) }
+
     LaunchedEffect(Unit) {
         try {
+            isAdmin = Api.me().role == "admin"
+            if (isAdmin != true) { loaded = true; return@LaunchedEffect }
             val s = Api.getSettings()
             keySet = s.nim_key_set
             primary = s.primary_model
@@ -51,6 +55,13 @@ fun ServerSettingsDialog(onDismiss: () -> Unit, onSaved: () -> Unit = {}) {
         title = { Text("Server settings") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (isAdmin == false) {
+                    Text(
+                        "Server settings require an admin account.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    return@Column
+                }
                 if (!loaded && error == null) {
                     Text("Loading…", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     return@Column

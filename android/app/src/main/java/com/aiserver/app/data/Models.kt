@@ -92,6 +92,26 @@ data class AvailableModels(
     val key_source: String = "",
 )
 
+@Serializable
+data class CredentialsIn(val username: String, val password: String)
+
+@Serializable
+data class AuthUser(
+    val id: Int? = null,
+    val username: String = "",
+    val role: String = "user",
+)
+
+@Serializable
+data class AuthResponse(
+    val ok: Boolean = false,
+    val token: String = "",
+    val user: AuthUser = AuthUser(),
+)
+
+@Serializable
+data class MeResponse(val user: AuthUser = AuthUser())
+
 /** Bridges the full-screen attachment library back to the chat composer. */
 object AttachmentBus {
     val picked = kotlinx.coroutines.flow.MutableStateFlow<UploadOut?>(null)

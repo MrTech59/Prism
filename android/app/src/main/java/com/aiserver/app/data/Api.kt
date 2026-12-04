@@ -57,6 +57,27 @@ object Api {
         }
     }
 
+    suspend fun login(username: String, password: String): AuthResponse =
+        decode(execute(
+            Request.Builder().url(url("/auth/login"))
+                .post(json.encodeToString(CredentialsIn(username, password)).toRequestBody(JSON))
+                .build()))
+
+    suspend fun register(username: String, password: String): AuthResponse =
+        decode(execute(
+            Request.Builder().url(url("/auth/register"))
+                .post(json.encodeToString(CredentialsIn(username, password)).toRequestBody(JSON))
+                .build()))
+
+    suspend fun me(): AuthUser =
+        decode<MeResponse>(execute(authed("/auth/me").get().build())).user
+
+    suspend fun logout() {
+        try {
+            execute(authed("/auth/logout").post("{}".toRequestBody(JSON)).build())
+        } catch (_: Exception) { /* best effort */ }
+    }
+
     suspend fun listModels(): ModelsResponse =
         decode(execute(authed("/chat/models").get().build()))
 

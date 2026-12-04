@@ -4,7 +4,9 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material3.*
@@ -48,11 +50,7 @@ fun AIApp(prefs: android.content.SharedPreferences) {
     val nav = rememberNavController()
 
     if (!loggedIn) {
-        LoginScreen(onLogin = {
-            prefs.edit()
-                .putString("api_token", Api.token)
-                .putString("base_url", Api.baseUrl)
-                .apply()
+        LoginScreen(prefs = prefs, onLogin = {
             loggedIn = true
         })
         return
@@ -86,9 +84,12 @@ fun AIApp(prefs: android.content.SharedPreferences) {
 }
 
 @Composable
-fun LoginScreen(onLogin: () -> Unit) {
+fun LoginScreen(prefs: android.content.SharedPreferences, onLogin: () -> Unit) {
     var url by remember { mutableStateOf(Api.baseUrl) }
     var token by remember { mutableStateOf(Api.token) }
+    var username by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var useAccount by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -96,7 +97,8 @@ fun LoginScreen(onLogin: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(24.dp),
+            .padding(24.dp)
+            .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -118,35 +120,117 @@ fun LoginScreen(onLogin: () -> Unit) {
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(12.dp))
-        OutlinedTextField(
-            value = token,
-            onValueChange = { token = it },
-            label = { Text("API token") },
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            modifier = Modifier.fillMaxWidth(),
-        )
+
+        if (useAccount) {
+            OutlinedTextField(
+                value = username,
+                onValueChange = { username = it },
+                label = { Text("Username") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it },
+                label = { Text("Password") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(
+                    enabled = !busy && url.isNotBlank() && username.isNotBlank() && password.isNotBlank(),
+                    onClick = {
+                        busy = true; error = null
+                        Api.baseUrl = url.trim()
+                        scope.launch {
+                            try {
+                                val r = Api.login(username.trim(), password)
+                                Api.token = r.token
+                                prefs.edit()
+                                    .putString("api_token", Api.token)
+                                    .putString("base_url", Api.baseUrl)
+                                    .putString("username", r.user.username)
+                                    .apply()
+                                onLogin()
+                            } catch (e: Exception) {
+                                error = e.message ?: "Login failed"
+                            } finally { busy = false }
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                ) { Text(if (busy) "Signing in…" else "Sign in") }
+                OutlinedButton(
+                    enabled = !busy && url.isNotBlank() && username.isNotBlank() && password.length >= 8,
+                    onClick = {
+                        busy = true; error = null
+                        Api.baseUrl = url.trim()
+                        scope.launch {
+                            try {
+                                val r = Api.register(username.trim(), password)
+                                Api.token = r.token
+                                prefs.edit()
+                                    .putString("api_token", Api.token)
+                                    .putString("base_url", Api.baseUrl)
+                                    .putString("username", r.user.username)
+                                    .apply()
+                                onLogin()
+                            } catch (e: Exception) {
+                                error = e.message ?: "Registration failed"
+                            } finally { busy = false }
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                ) { Text("Register") }
+            }
+        } else {
+            OutlinedTextField(
+                value = token,
+                onValueChange = { token = it },
+                label = { Text("API token") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(16.dp))
+            Button(
+                enabled = !busy && url.isNotBlank() && token.isNotBlank(),
+                onClick = {
+                    busy = true
+                    error = null
+                    Api.baseUrl = url.trim()
+                    Api.token = token.trim()
+                    scope.launch {
+                        val r = Api.health()
+                        val err = r.exceptionOrNull()
+                        if (err == null && r.getOrDefault(false)) {
+                            prefs.edit()
+                                .putString("api_token", Api.token)
+                                .putString("base_url", Api.baseUrl)
+                                .remove("username")
+                                .apply()
+                            onLogin()
+                        } else {
+                            error = if (err != null) "Cannot reach server: ${err.message ?: "unknown"}"
+                                else "Server reachable but health check failed"
+                        }
+                        busy = false
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(if (busy) "Connecting…" else "Connect") }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        TextButton(onClick = { useAccount = !useAccount; error = null }) {
+            Text(if (useAccount) "Use server token instead" else "Use account login instead")
+        }
         error?.let {
             Spacer(Modifier.height(8.dp))
             Text(it, color = MaterialTheme.colorScheme.error)
         }
-        Spacer(Modifier.height(16.dp))
-        Button(
-            enabled = !busy && url.isNotBlank() && token.isNotBlank(),
-            onClick = {
-                busy = true
-                error = null
-                Api.baseUrl = url.trim()
-                Api.token = token.trim()
-                scope.launch {
-                    val r = Api.health()
-                    val err = r.exceptionOrNull()
-                    if (err == null && r.getOrDefault(false)) onLogin()
-                    else error = if (err != null) "Cannot reach server: ${err.message ?: "unknown"}"
-                        else "Server reachable but health check failed"
-                }
-            },
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text(if (busy) "Connecting…" else "Connect") }
     }
 }
