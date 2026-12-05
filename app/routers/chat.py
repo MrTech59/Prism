@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from ..auth import current_user, conversation_scope, require_auth, scope_clause
 from ..config import get_settings
 from ..db import get_db
-from ..services import auditor, codeexec, documents, mcp_manager, memory, nim, tracking
+from ..services import auditor, codeexec, coder, documents, mcp_manager, memory, nim, tracking
 from ..settings_store import get_app_setting
 
 import logging
@@ -258,6 +258,8 @@ async def _stream_reply(request: ChatRequest, conversation_id: int, user: dict):
             mcp_tools = mcp_tools + auditor.TOOL_DEFS
         if get_app_setting("coding_mode") == "1":
             mcp_tools = mcp_tools + codeexec.TOOL_DEFS
+        if user.get("role") == "admin" and get_app_setting("coder_enabled") != "0":
+            mcp_tools = mcp_tools + coder.TOOL_DEFS
 
     full_response = ""
     used_model = model
@@ -324,6 +326,18 @@ async def _stream_reply(request: ChatRequest, conversation_id: int, user: dict):
                         result = {"ok": True, "content": await codeexec.run_code(str(arguments.get("code", "")))}
                     elif name == "run_shell":
                         result = {"ok": True, "content": await codeexec.run_shell(str(arguments.get("command", "")), str(arguments.get("description", "")))}
+                    elif name == "delegate_to_coder":
+                        if user.get("role") != "admin":
+                            result = {"ok": False, "content": "", "error": "delegate_to_coder requires an admin account"}
+                        else:
+                            try:
+                                content = await coder.delegate(
+                                    str(arguments.get("task", "")),
+                                    str(arguments.get("directory") or "default"),
+                                )
+                                result = {"ok": True, "content": content}
+                            except ValueError as exc:
+                                result = {"ok": False, "content": "", "error": str(exc)}
                     elif name == "track_package":
                         content = await tracking.track_package(str(arguments.get("number", "")))
                         result = {"ok": True, "content": content}
