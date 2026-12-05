@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import json
 import re
@@ -330,11 +331,27 @@ async def _stream_reply(request: ChatRequest, conversation_id: int, user: dict):
                         if user.get("role") != "admin":
                             result = {"ok": False, "content": "", "error": "delegate_to_coder requires an admin account"}
                         else:
+                            progress: asyncio.Queue = asyncio.Queue()
+                            agent_task = asyncio.create_task(coder.delegate(
+                                str(arguments.get("task", "")),
+                                str(arguments.get("directory") or "default"),
+                                on_progress=progress.put_nowait,
+                            ))
+                            yield f"data: {json.dumps({'reasoning': '⚙ Coding agent started — streaming progress below.'})}\n\n"
+                            while not agent_task.done():
+                                try:
+                                    line = await asyncio.wait_for(progress.get(), timeout=0.5)
+                                except asyncio.TimeoutError:
+                                    continue
+                                yield f"data: {json.dumps({'reasoning': '⚙ ' + line[:300]})}\n\n"
+                            while True:
+                                try:
+                                    line = progress.get_nowait()
+                                except asyncio.QueueEmpty:
+                                    break
+                                yield f"data: {json.dumps({'reasoning': '⚙ ' + line[:300]})}\n\n"
                             try:
-                                content = await coder.delegate(
-                                    str(arguments.get("task", "")),
-                                    str(arguments.get("directory") or "default"),
-                                )
+                                content = await agent_task
                                 result = {"ok": True, "content": content}
                             except ValueError as exc:
                                 result = {"ok": False, "content": "", "error": str(exc)}

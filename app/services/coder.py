@@ -47,8 +47,28 @@ def _host_dir(directory: str) -> str:
     return f"{WS_ROOT}/{name}"
 
 
-async def delegate(task: str, directory: str = "default") -> str:
-    """Run a coding task through wstack. Returns the agent's transcript tail."""
+# Lines wstack prints that are pure startup noise — everything else is
+# shown to the user as live agent progress.
+_NOISE_PREFIXES = (
+    "WrongStack v", "Built on the wrong stack", "Project:", "Type /help",
+    "Director mode", "fleet root", "manifest", "scratchpad", "subagents",
+    "›", "ℹ",
+)
+
+
+def _interesting(line: str) -> bool:
+    s = line.strip()
+    if not s:
+        return False
+    return not s.startswith(_NOISE_PREFIXES)
+
+
+async def delegate(task: str, directory: str = "default", on_progress=None) -> str:
+    """Run a coding task through wstack. Returns the agent's transcript tail.
+
+    on_progress, if given, is called with each interesting stdout line as
+    the agent works (used to stream live progress into chat).
+    """
     host_dir = _host_dir(directory)
     host = get_app_setting("code_exec_host") or DEFAULT_HOST
     image = get_app_setting("coder_image") or DEFAULT_IMAGE
@@ -71,6 +91,7 @@ async def delegate(task: str, directory: str = "default") -> str:
     if _lock.locked():
         return "Another coding task is already running — wait for it to finish."
     async with _lock:
+        lines: list[str] = []
         try:
             proc = await asyncio.create_subprocess_exec(
                 "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
@@ -79,14 +100,32 @@ async def delegate(task: str, directory: str = "default") -> str:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.STDOUT,
             )
-            out, _ = await asyncio.wait_for(proc.communicate(), CODER_TIMEOUT)
-        except asyncio.TimeoutError:
-            proc.kill()
-            return f"Coding agent timed out after {CODER_TIMEOUT // 60} minutes."
+            deadline = asyncio.get_running_loop().time() + CODER_TIMEOUT
+            while True:
+                remaining = deadline - asyncio.get_running_loop().time()
+                if remaining <= 0:
+                    proc.kill()
+                    return f"Coding agent timed out after {CODER_TIMEOUT // 60} minutes."
+                try:
+                    raw = await asyncio.wait_for(proc.stdout.readline(), timeout=min(remaining, 5))
+                except asyncio.TimeoutError:
+                    if proc.returncode is not None:
+                        break
+                    continue
+                if not raw:
+                    break
+                line = raw.decode("utf-8", "replace").rstrip("\n")
+                lines.append(line)
+                if on_progress and _interesting(line):
+                    try:
+                        on_progress(line)
+                    except Exception:  # noqa: BLE001
+                        pass
+            await proc.wait()
         except Exception as exc:  # noqa: BLE001
             return f"Coding agent error: {exc}"
 
-    text = out.decode("utf-8", "replace")
+    text = "\n".join(lines)
     tail = text[-MAX_OUTPUT:]
     if proc.returncode != 0:
         return f"exit {proc.returncode}\n{tail}"
