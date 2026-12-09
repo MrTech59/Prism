@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from ..auth import current_user, conversation_scope, require_auth, scope_clause
 from ..config import get_settings
 from ..db import get_db
-from ..services import auditor, codeexec, coder, documents, mcp_manager, memory, nim, tracking
+from ..services import android, auditor, codeexec, coder, documents, mcp_manager, memory, nim, tracking
 from ..settings_store import get_app_setting
 
 import logging
@@ -261,6 +261,8 @@ async def _stream_reply(request: ChatRequest, conversation_id: int, user: dict):
             mcp_tools = mcp_tools + codeexec.TOOL_DEFS
         if user.get("role") == "admin" and get_app_setting("coder_enabled") != "0":
             mcp_tools = mcp_tools + coder.TOOL_DEFS
+        if user.get("role") == "admin" and get_app_setting("android_enabled") != "0":
+            mcp_tools = mcp_tools + android.TOOL_DEFS
 
     full_response = ""
     used_model = model
@@ -355,6 +357,32 @@ async def _stream_reply(request: ChatRequest, conversation_id: int, user: dict):
                                 result = {"ok": True, "content": content}
                             except ValueError as exc:
                                 result = {"ok": False, "content": "", "error": str(exc)}
+                    elif name.startswith("android_") and user.get("role") != "admin":
+                        result = {"ok": False, "content": "", "error": "android tools require an admin account"}
+                    elif name == "android_status":
+                        result = {"ok": True, "content": await android.status()}
+                    elif name == "android_shell":
+                        result = {"ok": True, "content": await android.shell(str(arguments.get("command", "")))}
+                    elif name == "android_tap":
+                        result = {"ok": True, "content": await android.tap(int(arguments.get("x", 0)), int(arguments.get("y", 0)))}
+                    elif name == "android_swipe":
+                        result = {"ok": True, "content": await android.swipe(
+                            int(arguments.get("x1", 0)), int(arguments.get("y1", 0)),
+                            int(arguments.get("x2", 0)), int(arguments.get("y2", 0)),
+                            int(arguments.get("duration_ms") or 300))}
+                    elif name == "android_input":
+                        result = {"ok": True, "content": await android.input_text(str(arguments.get("text", "")))}
+                    elif name == "android_key":
+                        result = {"ok": True, "content": await android.key(str(arguments.get("keycode", "")))}
+                    elif name == "android_launch":
+                        result = {"ok": True, "content": await android.launch(str(arguments.get("package", "")))}
+                    elif name == "android_screenshot":
+                        result = {"ok": True, "content": await android.screenshot(user.get("id"))}
+                    elif name == "android_install":
+                        try:
+                            result = {"ok": True, "content": await android.install(str(arguments.get("apk_path", "")))}
+                        except ValueError as exc:
+                            result = {"ok": False, "content": "", "error": str(exc)}
                     elif name == "track_package":
                         content = await tracking.track_package(str(arguments.get("number", "")))
                         result = {"ok": True, "content": content}
