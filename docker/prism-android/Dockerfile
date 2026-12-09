@@ -27,10 +27,7 @@ RUN yes | sdkmanager --licenses > /dev/null \
        "system-images;android-34;google_apis;x86_64" \
     && echo no | avdmanager create avd -n prism \
        -k "system-images;android-34;google_apis;x86_64" \
-       -d pixel_6 --force \
-    # landscape panel-friendly resolution (pixel_6 defaults to portrait)
-    && sed -i 's/hw.lcd.width = 1080/hw.lcd.width = 2400/; s/hw.lcd.height = 2400/hw.lcd.height = 1080/' \
-       /root/.android/avd/prism.avd/config.ini
+       -d pixel_6 --force
 
 COPY entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh

@@ -9,7 +9,7 @@ adb start-server || true
 
 # Virtual display for the emulator window (x11vnc -> noVNC on :6080)
 rm -f /tmp/.X99-lock /tmp/.X11-unix/X99
-Xvfb :99 -screen 0 2400x1080x24 &
+Xvfb :99 -screen 0 1080x2400x24 &
 sleep 1
 export DISPLAY=:99
 
