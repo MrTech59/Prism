@@ -9,10 +9,13 @@ in chat.py.
 
 import asyncio
 import base64
+import io
 import re
 import shlex
 import uuid
 from pathlib import Path
+
+from PIL import Image
 
 from ..config import get_settings
 from ..db import get_db
@@ -24,6 +27,7 @@ DEFAULT_HOST = "root@192.168.3.137"
 ADB_TIMEOUT = 30
 SCREEN_TIMEOUT = 60
 MAX_OUTPUT = 8000
+SCREEN_W, SCREEN_H = 1080, 2400
 
 # apk/install paths must live under the same roots the coding agent uses
 ALLOWED_PREFIXES = coder.ALLOWED_PREFIXES
@@ -138,11 +142,9 @@ async def launch(package: str) -> str:
     return await _input(f"monkey -p {pkg} -c android.intent.category.LAUNCHER 1")
 
 
-async def screenshot(user_id: int | None = None) -> str:
-    """Capture the emulator screen, store it as an attachment, return URL."""
-    remote = (
-        f"docker exec {CONTAINER} adb exec-out screencap -p | base64 -w0"
-    )
+async def screenshot_png() -> bytes | str:
+    """Return raw PNG bytes from the emulator screen, or an error string."""
+    remote = f"docker exec {CONTAINER} adb exec-out screencap -p | base64 -w0"
     code, out = await _ssh(remote, timeout=SCREEN_TIMEOUT)
     if code != 0:
         return f"screenshot failed: {out.strip()[:500]}"
@@ -152,6 +154,28 @@ async def screenshot(user_id: int | None = None) -> str:
         return "screenshot failed: bad base64 from device"
     if not png.startswith(b"\x89PNG"):
         return "screenshot failed: device did not return a PNG"
+    return png
+
+
+async def screenshot_jpeg() -> bytes | str:
+    """JPEG frame for the live 'fill' viewer (~1 fps polling)."""
+    png = await screenshot_png()
+    if isinstance(png, str):
+        return png
+    try:
+        img = Image.open(io.BytesIO(png)).convert("RGB")
+        buf = io.BytesIO()
+        img.save(buf, "JPEG", quality=70)
+        return buf.getvalue()
+    except Exception as exc:  # noqa: BLE001
+        return f"screenshot encode failed: {exc}"
+
+
+async def screenshot(user_id: int | None = None) -> str:
+    """Capture the emulator screen, store it as an attachment, return URL."""
+    png = await screenshot_png()
+    if isinstance(png, str):
+        return png
 
     stored = f"{uuid.uuid4().hex}.png"
     upload_dir = Path(get_settings().upload_dir)

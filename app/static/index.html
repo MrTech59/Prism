@@ -127,10 +127,15 @@
   #agent-view-bar button:hover { color: var(--text); }
   #agent-view-img { flex: 1; min-height: 0; width: 100%; object-fit: contain; background: #000; display: block; cursor: crosshair; user-select: none; -webkit-user-drag: none; }
   #agent-view-android { flex: 1; min-height: 0; width: 100%; border: 0; background: #000; display: none; }
+  #agent-view-android-shot { flex: 1; min-height: 0; width: 100%; height: 100%; border: 0; background: #000; display: none; cursor: crosshair; user-select: none; -webkit-user-drag: none; }
   #agent-view.android-mode #agent-view-img { display: none; }
   #agent-view.android-mode #agent-view-android { display: block; }
+  #agent-view.android-mode.shot #agent-view-android { display: none; }
+  #agent-view.android-mode.shot #agent-view-android-shot { display: block; }
   #agent-view.android-mode #agent-view-intervene { display: none; }
   #agent-view.android-mode { flex-basis: 65%; min-width: 480px; }
+  #av-view-modes { display: none; gap: 4px; }
+  #agent-view.android-mode #av-view-modes { display: inline-flex; }
   .av-tab { background: none; border: 1px solid var(--border); color: var(--muted); cursor: pointer; font-size: 11px; padding: 1px 8px; border-radius: 6px; }
   .av-tab.active { background: var(--accent); border-color: var(--accent); color: #000; }
   #agent-view-img:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -342,10 +347,11 @@
 </div>
 
 <div id="agent-view">
-  <div id="agent-view-bar"><span class="av-title">Agent view</span><button class="av-tab active" id="av-tab-browser">Browser</button><button class="av-tab" id="av-tab-android">Android</button><span class="av-url"></span><span class="av-hint" id="agent-view-hint">click to focus, then type</span><button id="agent-view-intervene" title="Take control — pauses the agent">🎮 control</button><button id="agent-view-close">×</button></div>
+  <div id="agent-view-bar"><span class="av-title">Agent view</span><button class="av-tab active" id="av-tab-browser">Browser</button><button class="av-tab" id="av-tab-android">Android</button><span id="av-view-modes"><button class="av-tab" data-vm="fit">Fit</button><button class="av-tab" data-vm="cover">Crop</button><button class="av-tab" data-vm="fill">Fill</button></span><span class="av-url"></span><span class="av-hint" id="agent-view-hint">click to focus, then type</span><button id="agent-view-intervene" title="Take control — pauses the agent">🎮 control</button><button id="agent-view-close">×</button></div>
   <div id="agent-view-activity"></div>
   <img id="agent-view-img" alt="agent view" tabindex="0">
   <iframe id="agent-view-android" title="Android emulator" allow="clipboard-read; clipboard-write"></iframe>
+  <img id="agent-view-android-shot" alt="android screen" draggable="false">
 </div>
 
 <div id="settings-overlay" class="hidden">
@@ -2472,6 +2478,7 @@ function setAgentView(on) {
   if (on) { startAgentStream(); if (!agentBusy) agentActivity('idle — waiting for agent'); }
   else {
     if (agentIntervene) setAgentIntervene(false);
+    stopAndroidShot();
     fetch('/mcp/agent-view/stop', {
       method: 'POST',
       headers: { 'Authorization': `Bearer ${state.token}` },
@@ -2531,6 +2538,9 @@ $('agent-view-intervene').onclick = () => setAgentIntervene(!agentIntervene);
 // ---------- Agent view: Android emulator pane ----------
 let agentViewMode = 'browser';
 let agentAndroidUrl = null;
+let agentAndroidShotMode = 'fit';   // fit (noVNC) | cover | fill (screencap img)
+let agentShotTimer = null;
+let agentShotUrl = null;
 
 async function setAgentViewMode(mode) {
   if (mode === 'android' && !state.isAdmin) return;
@@ -2551,10 +2561,94 @@ async function setAgentViewMode(mode) {
       }
       if (agentAndroidUrl) f.src = agentAndroidUrl;
     }
+    if (agentAndroidShotMode !== 'fit') {
+      $('agent-view').classList.add('shot');
+      pollAndroidShot();
+    }
+  } else {
+    $('agent-view').classList.remove('shot');
+    stopAndroidShot();
   }
+  setAgentShotModeButtons();
 }
 $('av-tab-browser').onclick = () => setAgentViewMode('browser');
 $('av-tab-android').onclick = () => setAgentViewMode('android');
+
+// ---------- Android shot viewer (fill/cover via screencap polling) ----------
+function setAgentShotModeButtons() {
+  document.querySelectorAll('#av-view-modes .av-tab').forEach(b =>
+    b.classList.toggle('active', b.dataset.vm === agentAndroidShotMode));
+}
+
+function setAgentShotMode(mode) {
+  agentAndroidShotMode = mode;
+  const shot = mode !== 'fit';
+  $('agent-view').classList.toggle('shot', shot && agentViewMode === 'android');
+  const img = $('agent-view-android-shot');
+  img.style.objectFit = mode === 'fill' ? 'fill' : (mode === 'cover' ? 'cover' : 'contain');
+  setAgentShotModeButtons();
+  if (shot && agentViewMode === 'android') pollAndroidShot();
+  else stopAndroidShot();
+}
+
+function stopAndroidShot() {
+  clearTimeout(agentShotTimer);
+  agentShotTimer = null;
+}
+
+async function pollAndroidShot() {
+  agentShotTimer = null;
+  if (agentAndroidShotMode === 'fit' || agentViewMode !== 'android' || !$('agent-view').classList.contains('active')) return;
+  try {
+    const res = await fetch('/mcp/agent-view/android/frame', {
+      headers: { 'Authorization': `Bearer ${state.token}` },
+    });
+    if (res.ok) {
+      const blob = await res.blob();
+      if (agentShotUrl) URL.revokeObjectURL(agentShotUrl);
+      agentShotUrl = URL.createObjectURL(blob);
+      $('agent-view-android-shot').src = agentShotUrl;
+    }
+  } catch (_) {}
+  agentShotTimer = setTimeout(pollAndroidShot, 1100);
+}
+
+document.querySelectorAll('#av-view-modes .av-tab').forEach(b =>
+  b.onclick = () => setAgentShotMode(b.dataset.vm));
+
+// Map a click on the shot <img> back to device coords for any object-fit mode.
+function androidShotFrac(ev) {
+  const img = $('agent-view-android-shot');
+  const r = img.getBoundingClientRect();
+  if (!img.naturalWidth || !r.width || !r.height) return null;
+  const fit = agentAndroidShotMode;
+  let sx, sy, sw, sh;
+  if (fit === 'fill') { sx = 0; sy = 0; sw = img.naturalWidth; sh = img.naturalHeight; }
+  else {
+    const s = fit === 'cover'
+      ? Math.max(r.width / img.naturalWidth, r.height / img.naturalHeight)
+      : Math.min(r.width / img.naturalWidth, r.height / img.naturalHeight);
+    sw = r.width / s; sh = r.height / s;
+    sx = (img.naturalWidth - sw) / 2; sy = (img.naturalHeight - sh) / 2;
+  }
+  const fx = (ev.clientX - r.left) / r.width * (sw / img.naturalWidth) + sx / img.naturalWidth;
+  const fy = (ev.clientY - r.top) / r.height * (sh / img.naturalHeight) + sy / img.naturalHeight;
+  if (fx < 0 || fx > 1 || fy < 0 || fy > 1) return null;
+  return { fx, fy };
+}
+
+$('agent-view-android-shot').addEventListener('click', async (ev) => {
+  if (agentAndroidShotMode === 'fit' || agentViewMode !== 'android') return;
+  const p = androidShotFrac(ev);
+  if (!p) return;
+  try {
+    await fetch('/mcp/agent-view/android/tap', {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${state.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(p),
+    });
+  } catch (_) {}
+});
 
 // ---------- Agent view input forwarding ----------
 const AGENT_KEYS = new Set(['Enter','Backspace','Tab','Escape','Delete','ArrowLeft','ArrowUp','ArrowRight','ArrowDown','Home','End','PageUp','PageDown']);

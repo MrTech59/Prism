@@ -126,6 +126,32 @@ class AgentInputIn(BaseModel):
     target_id: str | None = None
 
 
+@router.get("/agent-view/android/frame")
+async def agent_view_android_frame():
+    """Single JPEG frame of the emulator for the fill/cover viewer."""
+    from ..services import android
+    jpeg = await android.screenshot_jpeg()
+    if isinstance(jpeg, str):
+        raise HTTPException(status_code=503, detail=jpeg)
+    return Response(content=jpeg, media_type="image/jpeg",
+                    headers={"Cache-Control": "no-store"})
+
+
+class AndroidTapIn(BaseModel):
+    fx: float = Field(ge=0.0, le=1.0)
+    fy: float = Field(ge=0.0, le=1.0)
+
+
+@router.post("/agent-view/android/tap")
+async def agent_view_android_tap(body: AndroidTapIn):
+    """Forward a tap (fractional coords) to the emulator."""
+    from ..services import android
+    x = max(0, min(android.SCREEN_W - 1, int(body.fx * android.SCREEN_W)))
+    y = max(0, min(android.SCREEN_H - 1, int(body.fy * android.SCREEN_H)))
+    out = await android.tap(x, y)
+    return {"ok": True, "result": out}
+
+
 @router.get("/agent-view/android-url")
 async def agent_view_android_url(request: Request):
     """Return the noVNC iframe URL for the Android emulator pane.
