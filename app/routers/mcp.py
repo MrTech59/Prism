@@ -1,6 +1,9 @@
+import asyncio
 import re
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+import httpx
+import websockets
+from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -132,10 +135,13 @@ async def agent_view_android_url(request: Request):
     """
     host = request.headers.get("host", "localhost")
     scheme = request.headers.get("x-forwarded-proto", request.url.scheme)
+    from ..services import android_view
+    token = android_view.proxy_token()
+    base = f"{scheme}://{host}/mcp/agent-view/android/{token}"
     return {
         "url": (
-            f"{scheme}://prism:prism-android-view@{host}"
-            "/android/vnc.html?autoconnect=true&resize=scale&path=android/websockify"
+            f"{base}/vnc.html?autoconnect=true&resize=scale"
+            f"&path=mcp/agent-view/android/{token}/websockify"
         )
     }
 
@@ -189,6 +195,81 @@ _OAUTH_DONE_HTML = """<!doctype html><html><body style="font-family:sans-serif;b
 # NOTE: this router has NO auth dependency — it's the redirect target
 # from the identity provider, which won't have our bearer token.
 public_router = APIRouter(prefix="/mcp", tags=["mcp"])
+
+
+# ---------- Android emulator noVNC proxy (token-gated, iframe-friendly) ----------
+
+_HOP_HEADERS = {"host", "authorization", "content-length", "connection", "transfer-encoding"}
+
+
+@public_router.get("/agent-view/android/{token}/{path:path}")
+async def android_view_http(token: str, path: str, request: Request):
+    """Reverse-proxy noVNC static assets from the emulator container."""
+    from ..services import android_view
+    if not android_view.valid_token(token):
+        raise HTTPException(status_code=404, detail="Not found")
+    qs = request.url.query
+    url = f"{android_view.UPSTREAM_HTTP}/{path}" + (f"?{qs}" if qs else "")
+    headers = {k: v for k, v in request.headers.items() if k.lower() not in _HOP_HEADERS}
+    async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
+        req = client.build_request(request.method, url, headers=headers)
+        resp = await client.send(req, stream=True)
+        media_type = resp.headers.get("content-type")
+        return StreamingResponse(
+            resp.aiter_raw(),
+            status_code=resp.status_code,
+            media_type=media_type,
+            headers={
+                "Cache-Control": resp.headers.get("cache-control", "no-store"),
+            },
+        )
+
+
+@public_router.websocket("/agent-view/android/{token}/{path:path}")
+async def android_view_ws(websocket: WebSocket, token: str, path: str):
+    """WebSocket bridge to websockify for the noVNC session."""
+    from ..services import android_view
+    if not android_view.valid_token(token):
+        await websocket.close(code=4404)
+        return
+    await websocket.accept()
+    upstream = f"{android_view.UPSTREAM_WS}/{path}"
+    try:
+        async with websockets.connect(upstream, max_size=None) as up:
+            async def client_to_up():
+                try:
+                    while True:
+                        msg = await websocket.receive()
+                        if msg.get("type") == "websocket.disconnect":
+                            break
+                        data = msg.get("bytes") if msg.get("bytes") is not None else msg.get("text")
+                        if data is None:
+                            continue
+                        await up.send(data)
+                except (WebSocketDisconnect, Exception):  # noqa: BLE001
+                    pass
+
+            async def up_to_client():
+                try:
+                    async for data in up:
+                        if isinstance(data, bytes):
+                            await websocket.send_bytes(data)
+                        else:
+                            await websocket.send_text(data)
+                except Exception:  # noqa: BLE001
+                    pass
+
+            t1 = asyncio.create_task(client_to_up())
+            t2 = asyncio.create_task(up_to_client())
+            done, pending = await asyncio.wait({t1, t2}, return_when=asyncio.FIRST_COMPLETED)
+            for t in pending:
+                t.cancel()
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        await websocket.close()
+    except Exception:  # noqa: BLE001
+        pass
 
 
 @public_router.get("/oauth/callback", response_class=HTMLResponse)
