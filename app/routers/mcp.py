@@ -213,15 +213,12 @@ async def android_view_http(token: str, path: str, request: Request):
     headers = {k: v for k, v in request.headers.items() if k.lower() not in _HOP_HEADERS}
     async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
         req = client.build_request(request.method, url, headers=headers)
-        resp = await client.send(req, stream=True)
-        media_type = resp.headers.get("content-type")
-        return StreamingResponse(
-            resp.aiter_raw(),
+        resp = await client.send(req)
+        return Response(
+            content=resp.content,
             status_code=resp.status_code,
-            media_type=media_type,
-            headers={
-                "Cache-Control": resp.headers.get("cache-control", "no-store"),
-            },
+            media_type=resp.headers.get("content-type"),
+            headers={"Cache-Control": "no-store"},
         )
 
 
