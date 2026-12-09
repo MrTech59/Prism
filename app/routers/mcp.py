@@ -123,6 +123,23 @@ class AgentInputIn(BaseModel):
     target_id: str | None = None
 
 
+@router.get("/agent-view/android-url")
+async def agent_view_android_url(request: Request):
+    """Return the noVNC iframe URL for the Android emulator pane.
+
+    Admin-only (this router requires admin). The Caddy basic-auth
+    credentials are embedded here so they never ship to non-admin clients.
+    """
+    host = request.headers.get("host", "localhost")
+    scheme = request.headers.get("x-forwarded-proto", request.url.scheme)
+    return {
+        "url": (
+            f"{scheme}://prism:prism-android-view@{host}"
+            "/android/vnc.html?autoconnect=true&resize=scale&path=android/websockify"
+        )
+    }
+
+
 @router.post("/agent-view/input")
 async def agent_view_input(body: AgentInputIn):
     """Forward click/scroll/typing events to the agent's browser page."""

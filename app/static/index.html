@@ -126,6 +126,12 @@
   #agent-view-bar button { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 14px; }
   #agent-view-bar button:hover { color: var(--text); }
   #agent-view-img { flex: 1; min-height: 0; width: 100%; object-fit: contain; background: #000; display: block; cursor: crosshair; user-select: none; -webkit-user-drag: none; }
+  #agent-view-android { flex: 1; min-height: 0; width: 100%; border: 0; background: #000; display: none; }
+  #agent-view.android-mode #agent-view-img { display: none; }
+  #agent-view.android-mode #agent-view-android { display: block; }
+  #agent-view.android-mode #agent-view-intervene { display: none; }
+  .av-tab { background: none; border: 1px solid var(--border); color: var(--muted); cursor: pointer; font-size: 11px; padding: 1px 8px; border-radius: 6px; }
+  .av-tab.active { background: var(--accent); border-color: var(--accent); color: #000; }
   #agent-view-img:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
   #agent-view-hint { font-size: 10px; color: var(--muted); }
   #agent-view-activity { display: none; padding: 4px 10px; font-size: 11px; color: var(--accent); border-bottom: 1px solid var(--border); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -335,9 +341,10 @@
 </div>
 
 <div id="agent-view">
-  <div id="agent-view-bar"><span class="av-title">Agent view</span><span class="av-url"></span><span class="av-hint" id="agent-view-hint">click to focus, then type</span><button id="agent-view-intervene" title="Take control — pauses the agent">🎮 control</button><button id="agent-view-close">×</button></div>
+  <div id="agent-view-bar"><span class="av-title">Agent view</span><button class="av-tab active" id="av-tab-browser">Browser</button><button class="av-tab" id="av-tab-android">Android</button><span class="av-url"></span><span class="av-hint" id="agent-view-hint">click to focus, then type</span><button id="agent-view-intervene" title="Take control — pauses the agent">🎮 control</button><button id="agent-view-close">×</button></div>
   <div id="agent-view-activity"></div>
   <img id="agent-view-img" alt="agent view" tabindex="0">
+  <iframe id="agent-view-android" title="Android emulator" allow="clipboard-read; clipboard-write"></iframe>
 </div>
 
 <div id="settings-overlay" class="hidden">
@@ -2520,6 +2527,34 @@ $('agent-view-btn').onclick = () => setAgentView(!agentViewOn);
 $('agent-view-close').onclick = () => setAgentView(false);
 $('agent-view-intervene').onclick = () => setAgentIntervene(!agentIntervene);
 
+// ---------- Agent view: Android emulator pane ----------
+let agentViewMode = 'browser';
+let agentAndroidUrl = null;
+
+async function setAgentViewMode(mode) {
+  if (mode === 'android' && !state.isAdmin) return;
+  agentViewMode = mode;
+  $('agent-view').classList.toggle('android-mode', mode === 'android');
+  $('av-tab-browser').classList.toggle('active', mode === 'browser');
+  $('av-tab-android').classList.toggle('active', mode === 'android');
+  if (mode === 'android') {
+    const f = $('agent-view-android');
+    if (!f.src) {
+      if (!agentAndroidUrl) {
+        try {
+          const r = await fetch('/mcp/agent-view/android-url', {
+            headers: { 'Authorization': `Bearer ${state.token}` },
+          });
+          if (r.ok) agentAndroidUrl = (await r.json()).url;
+        } catch (_) {}
+      }
+      if (agentAndroidUrl) f.src = agentAndroidUrl;
+    }
+  }
+}
+$('av-tab-browser').onclick = () => setAgentViewMode('browser');
+$('av-tab-android').onclick = () => setAgentViewMode('android');
+
 // ---------- Agent view input forwarding ----------
 const AGENT_KEYS = new Set(['Enter','Backspace','Tab','Escape','Delete','ArrowLeft','ArrowUp','ArrowRight','ArrowDown','Home','End','PageUp','PageDown']);
 
@@ -2935,6 +2970,7 @@ async function applyRole() {
     $('settings-save-all').classList.toggle('hidden', !state.isAdmin);
     document.querySelectorAll('.admin-only').forEach(el =>
       el.classList.toggle('hidden', !state.isAdmin));
+    $('av-tab-android').classList.toggle('hidden', !state.isAdmin);
   } catch (e) { /* non-fatal */ }
 }
 
