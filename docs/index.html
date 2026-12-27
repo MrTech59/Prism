@@ -140,6 +140,8 @@
   </div>
 </section>
 
+<div id="lightbox" class="hidden"><img id="lightbox-img" alt=""></div>
+
 <footer>
   <div class="wrap foot-inner">
     <span>◈ Prism</span>
@@ -147,6 +149,27 @@
     <a href="https://github.com/MrTech59/Prism" target="_blank" rel="noopener">github.com/MrTech59/Prism ↗</a>
   </div>
 </footer>
+
+<script>
+// screenshot lightbox — click to view full size
+document.querySelectorAll('.shots-grid img').forEach(img => {
+  img.style.cursor = 'zoom-in';
+  img.addEventListener('click', () => {
+    const lb = document.getElementById('lightbox');
+    document.getElementById('lightbox-img').src = img.src;
+    lb.classList.remove('hidden');
+    document.body.style.overflow = 'hidden';
+  });
+});
+const lb = document.getElementById('lightbox');
+lb.addEventListener('click', () => {
+  lb.classList.add('hidden');
+  document.body.style.overflow = '';
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { lb.classList.add('hidden'); document.body.style.overflow = ''; }
+});
+</script>
 
 </body>
 </html>
