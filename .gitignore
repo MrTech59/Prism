@@ -10,3 +10,4 @@ __pycache__/
 browser_mcp/.env
 .helix-worktrees/
 acme-board-report.pdf
+browser_mcp/downloads/

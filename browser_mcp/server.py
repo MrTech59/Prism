@@ -15,6 +15,8 @@ Environment:
                             also accepted as ?token= query param so
                             clients that can't set headers (e.g. ChatGPT
                             via Secure MCP Tunnel) can authenticate
+    BROWSER_DOWNLOAD_DIR    where screenshots/downloads are saved
+                            (default ./downloads next to this file)
     CLOAK_CDP_URL           CDP endpoint; empty = local Chromium
     BROWSER_HEADLESS        "false" for a visible browser window (xvfb)
     CLOAK_START_URL         page opened on fresh tabs (default google.com)
@@ -83,6 +85,12 @@ BROWSER_HEADLESS = os.getenv("BROWSER_HEADLESS", "true").strip().lower() in {
 }
 START_URL = os.getenv("CLOAK_START_URL", "https://www.google.com").strip()
 BROWSER_MCP_TOKEN = os.getenv("BROWSER_MCP_TOKEN", "").strip()
+
+DOWNLOAD_DIR = Path(
+    os.getenv("BROWSER_DOWNLOAD_DIR", "").strip()
+    or (Path(__file__).resolve().parent / "downloads")
+).expanduser()
+DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 ALLOWED_HOSTS = [
     h.strip() for h in os.getenv(
