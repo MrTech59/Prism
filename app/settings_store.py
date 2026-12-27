@@ -20,6 +20,11 @@ def set_app_setting(key: str, value: str) -> None:
         )
 
 
+def delete_app_setting(key: str) -> None:
+    with get_db() as conn:
+        conn.execute("DELETE FROM app_settings WHERE key = ?", (key,))
+
+
 def nim_api_key() -> str:
     """Custom key from settings if set, otherwise the env-configured key."""
     return get_app_setting("nim_api_key") or get_settings().nim_api_key

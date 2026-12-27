@@ -1,5 +1,7 @@
+import hashlib
 import sqlite3
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .config import get_settings
@@ -184,9 +186,26 @@ CREATE TABLE IF NOT EXISTS users (
 );
 
 CREATE TABLE IF NOT EXISTS auth_tokens (
-    token TEXT PRIMARY KEY,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    token_hash TEXT NOT NULL UNIQUE,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    expires_at TEXT NOT NULL,
+    last_used_at TEXT
+);
+
+-- idx_auth_tokens_user is created by _migrate_auth_tokens after old
+-- plaintext-token tables have been rebuilt (the legacy table had no id).
+
+CREATE TABLE IF NOT EXISTS registration_invites (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code_hash TEXT NOT NULL UNIQUE,
+    created_by INTEGER,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    expires_at TEXT NOT NULL,
+    used_at TEXT,
+    used_by INTEGER,
+    revoked_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS token_usage (
@@ -262,6 +281,56 @@ def get_db():
         conn.close()
 
 
+def _migrate_auth_tokens(conn: sqlite3.Connection) -> None:
+    """Upgrade plaintext-token auth_tokens rows to hashed, expiring sessions."""
+    cols = [r["name"] for r in conn.execute("PRAGMA table_info(auth_tokens)")]
+    if not cols:
+        return
+    if "token_hash" in cols:
+        # ensure columns added in later releases exist
+        if "last_used_at" not in cols:
+            conn.execute("ALTER TABLE auth_tokens ADD COLUMN last_used_at TEXT")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_auth_tokens_user ON auth_tokens(user_id, id)")
+        return
+    ttl_hours = 168
+    try:
+        ttl_hours = int(get_settings().session_ttl_hours)
+    except Exception:  # noqa: BLE001
+        pass
+    conn.execute("ALTER TABLE auth_tokens RENAME TO auth_tokens_legacy")
+    conn.execute("""
+        CREATE TABLE auth_tokens (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            token_hash TEXT NOT NULL UNIQUE,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            expires_at TEXT NOT NULL,
+            last_used_at TEXT
+        )
+    """)
+    rows = conn.execute(
+        "SELECT token, user_id, created_at FROM auth_tokens_legacy"
+    ).fetchall()
+    for row in rows:
+        raw = row["token"] or ""
+        if not raw:
+            continue
+        token_hash = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+        created = row["created_at"] or datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        try:
+            expires = (datetime.fromisoformat(created) + timedelta(hours=ttl_hours)).strftime(
+                "%Y-%m-%d %H:%M:%S")
+        except ValueError:
+            expires = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        conn.execute(
+            "INSERT OR IGNORE INTO auth_tokens (token_hash, user_id, created_at, expires_at) "
+            "VALUES (?, ?, ?, ?)",
+            (token_hash, row["user_id"], created, expires),
+        )
+    conn.execute("DROP TABLE auth_tokens_legacy")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_auth_tokens_user ON auth_tokens(user_id, id)")
+
+
 def init_db() -> None:
     with get_db() as conn:
         conn.executescript(SCHEMA)
@@ -288,6 +357,7 @@ def init_db() -> None:
         ccols = [r["name"] for r in conn.execute("PRAGMA table_info(conversations)")]
         if "template_id" not in ccols:
             conn.execute("ALTER TABLE conversations ADD COLUMN template_id INTEGER")
+        _migrate_auth_tokens(conn)
         # FTS5 for hybrid document search — optional, skip if unsupported
         try:
             conn.execute(
