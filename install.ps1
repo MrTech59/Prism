@@ -99,7 +99,8 @@ if (-not (Test-Path $EnvFile)) {
   if (-not $NimKey) { Warn 'No NIM key - chat will not work until you add one in Settings or .env' }
   $bytes = New-Object byte[] 18; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
   $DefaultToken = [Convert]::ToBase64String($bytes) -replace '[^a-zA-Z0-9]', '' | ForEach-Object { $_.Substring(0, [Math]::Min(24, $_.Length)) }
-  $Token = Ask 'Dashboard password / API token' $DefaultToken
+  $Token = Ask 'Dashboard password / API token (blank = auto-generate)' ''
+  if (-not $Token) { $Token = $DefaultToken }
   $TgOn = Ask 'Enable Telegram bot notifications? [y/N]' 'n'
   $TgToken = ''; $TgChat = ''
   if ($TgOn -match '^[yY]') {
@@ -150,13 +151,12 @@ try {
 Say 'Seeding default settings'
 Push-Location $SrcDir
 try {
-  & $VenvPy -c "from app.db import init_db; from app.settings_store import set_app_setting; init_db(); set_app_setting('coding_mode','1'); print('coding_mode=1')" 2>$null
+  & $VenvPy -c "from app.db import init_db; from app.settings_store import get_app_setting, set_app_setting; init_db(); defaults={'coding_mode':'0','code_exec_backend':'docker','code_exec_network':'none'}; [set_app_setting(k,v) for k,v in defaults.items() if get_app_setting(k) is None]; print('security defaults seeded')" 2>$null
   if ($LASTEXITCODE -ne 0) { Warn 'settings seed failed (non-fatal)' }
 } finally { Pop-Location }
 
 # ---------- summary ----------
 $EnvLines = Get-Content $EnvFile
-$TokenVal = ($EnvLines | Where-Object { $_ -match '^API_TOKEN=' }) -replace '^API_TOKEN=', ''
 $PortVal  = ($EnvLines | Where-Object { $_ -match '^PORT=' }) -replace '^PORT=', ''
 if (-not $PortVal) { $PortVal = '8080' }
 
@@ -165,7 +165,7 @@ Write-Host '============================================================' -Foreg
 Write-Host ' Prism is installed!' -ForegroundColor Green
 Write-Host ''
 Write-Host " Dashboard : http://localhost:$PortVal"
-Write-Host " Password  : $TokenVal"
+Write-Host ' Password  : stored in .env (API_TOKEN); not printed here.'
 Write-Host ''
 Write-Host ' Change the password later in Settings -> Advanced -> Dashboard access.'
 Write-Host ' To start:   venv\Scripts\uvicorn app.main:app --host 0.0.0.0 --port 8080'

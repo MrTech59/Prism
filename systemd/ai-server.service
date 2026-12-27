@@ -1,15 +1,37 @@
 [Unit]
-Description=AI Server (FastAPI)
-After=network.target
+Description=Prism AI Server (FastAPI)
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 Type=simple
-User=root
+# Dedicated unprivileged service account created by install.sh.
+User=prism
+Group=prism
 WorkingDirectory=/opt/ai-server
+Environment=HOST=0.0.0.0
+Environment=PORT=8080
 EnvironmentFile=/opt/ai-server/.env
-ExecStart=/opt/ai-server/venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8080
+ExecStart=/opt/ai-server/venv/bin/uvicorn app.main:app --host ${HOST} --port ${PORT}
 Restart=on-failure
 RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/ai-server/data /opt/ai-server/backups /opt/ai-server/browser_mcp -/opt/prism-workspace
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictRealtime=true
+RestrictNamespaces=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 
 [Install]
 WantedBy=multi-user.target
