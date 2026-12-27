@@ -171,7 +171,7 @@
   .msg-action:hover { color: var(--text); background: #333; }
   .msg-action svg { width: 13px; height: 13px; }
 
-  #edit-overlay, #pw-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); display: flex; align-items: center; justify-content: center; z-index: 15; }
+  #edit-overlay, #pw-overlay, #resetpw-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); display: flex; align-items: center; justify-content: center; z-index: 15; }
   #edit-box { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 20px; width: min(560px, 92vw); }
   #edit-box h3 { font-size: 15px; margin-bottom: 12px; }
   #edit-text { width: 100%; background: #2a2a2a; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-family: inherit; font-size: 14px; resize: vertical; min-height: 90px; }
@@ -249,7 +249,7 @@
   .msg { animation: msgIn .25s ease-out; }
   @keyframes overlayIn { from { opacity: 0; } to { opacity: 1; } }
   @keyframes popIn { from { opacity: 0; transform: translateY(10px) scale(.97); } to { opacity: 1; transform: none; } }
-  #lib-overlay, #settings-overlay, #edit-overlay, #pw-overlay { animation: overlayIn .15s ease-out; }
+  #lib-overlay, #settings-overlay, #edit-overlay, #pw-overlay, #resetpw-overlay { animation: overlayIn .15s ease-out; }
   #lib-box, #settings-box, #edit-box, #login-box { animation: popIn .18s ease-out; }
   @keyframes caret { 50% { opacity: 0; } }
   .msg.streaming .bubble::after {
@@ -611,6 +611,19 @@
   </div>
 </div>
 
+<div id="resetpw-overlay" class="hidden">
+  <div id="edit-box" style="width:min(380px,92vw)">
+    <h3>Reset password — <span id="resetpw-user"></span></h3>
+    <input id="resetpw-new" type="password" placeholder="new password (min 8 chars)" autocomplete="new-password" style="width:100%;padding:9px;border-radius:8px;border:1px solid var(--border);background:#2a2a2a;color:var(--text);margin-bottom:8px">
+    <input id="resetpw-confirm" type="password" placeholder="confirm new password" autocomplete="new-password" style="width:100%;padding:9px;border-radius:8px;border:1px solid var(--border);background:#2a2a2a;color:var(--text);margin-bottom:10px">
+    <div id="resetpw-error" class="login-hint" style="color:#c0392b"></div>
+    <div id="edit-actions">
+      <button id="resetpw-cancel" class="set-btn secondary">Cancel</button>
+      <button id="resetpw-save" class="set-btn">Reset</button>
+    </div>
+  </div>
+</div>
+
 <div id="edit-overlay" class="hidden">
   <div id="edit-box">
     <h3>Edit message</h3>
@@ -858,6 +871,28 @@ $('logout-btn').onclick = async () => {
   showLogin();
 };
 
+// ---------- Admin password reset ----------
+let resetPwUserId = null;
+$('resetpw-cancel').onclick = () => $('resetpw-overlay').classList.add('hidden');
+$('resetpw-overlay').addEventListener('click', (e) => {
+  if (e.target === $('resetpw-overlay')) $('resetpw-overlay').classList.add('hidden');
+});
+$('resetpw-save').onclick = async () => {
+  const nw = $('resetpw-new').value, cf = $('resetpw-confirm').value;
+  $('resetpw-error').textContent = '';
+  if (nw !== cf) { $('resetpw-error').textContent = 'New passwords do not match.'; return; }
+  try {
+    await api(`/auth/users/${resetPwUserId}/reset-password`, {
+      method: 'POST',
+      body: JSON.stringify({ password: nw }),
+    });
+    $('resetpw-overlay').classList.add('hidden');
+    $('user-status').textContent = `Password reset for ${$('resetpw-user').textContent}. Their other sessions were signed out.`;
+  } catch (e) {
+    $('resetpw-error').textContent = e.message.replace(/^\d+: /, '');
+  }
+};
+
 // ---------- User management (admin) ----------
 function _esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -877,8 +912,19 @@ async function loadUsers() {
           <strong>${_esc(u.username)}</strong>
           <span class="set-hint"> ${_esc(u.role)} · joined ${_esc((u.created_at || '').slice(0, 10))}${u.id === state.userId ? ' · you' : ''}</span>
         </span>
-        ${u.id !== state.userId ? `<button class="icon" data-user-del="${u.id}" title="Delete user">✕</button>` : ''}
+        <span style="display:inline-flex;gap:4px;flex-shrink:0">
+          <button class="icon" data-user-pw="${u.id}" data-user-name="${_esc(u.username)}" title="Reset password" style="font-size:13px">🔑</button>
+          ${u.id !== state.userId ? `<button class="icon" data-user-del="${u.id}" title="Delete user">✕</button>` : ''}
+        </span>
       </div>`).join('');
+    list.querySelectorAll('[data-user-pw]').forEach(b => b.onclick = () => {
+      resetPwUserId = parseInt(b.dataset.userPw, 10);
+      $('resetpw-user').textContent = b.dataset.userName;
+      $('resetpw-error').textContent = '';
+      $('resetpw-new').value = $('resetpw-confirm').value = '';
+      $('resetpw-overlay').classList.remove('hidden');
+      $('resetpw-new').focus();
+    });
     list.querySelectorAll('[data-user-del]').forEach(b => b.onclick = async () => {
       if (!confirm('Delete this user? Their chats, projects, memory, uploads, and scheduled tasks will be deleted too.')) return;
       try {
@@ -1928,7 +1974,7 @@ $('settings-close').onclick = () => $('settings-overlay').classList.add('hidden'
 $('settings-x').onclick = () => $('settings-overlay').classList.add('hidden');
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
-  for (const id of ['settings-overlay', 'audit-overlay', 'lib-overlay', 'edit-overlay', 'pw-overlay']) {
+  for (const id of ['settings-overlay', 'audit-overlay', 'lib-overlay', 'edit-overlay', 'pw-overlay', 'resetpw-overlay']) {
     const el = $(id);
     if (el && !el.classList.contains('hidden')) { el.classList.add('hidden'); return; }
   }

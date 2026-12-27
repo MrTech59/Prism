@@ -161,6 +161,32 @@ def create_user(body: UserIn, admin: dict = Depends(require_admin)):
     return {"ok": True, "id": cur.lastrowid, "username": username, "role": body.role}
 
 
+class ResetPwIn(BaseModel):
+    password: str = Field(min_length=8, max_length=200)
+
+
+@router.post("/users/{user_id}/reset-password")
+def reset_password(user_id: int, body: ResetPwIn, request: Request,
+                   admin: dict = Depends(require_admin)):
+    """Admin-initiated password reset — no current password required."""
+    with get_db() as conn:
+        target = conn.execute("SELECT id FROM users WHERE id = ?", (user_id,)).fetchone()
+        if not target:
+            raise HTTPException(status_code=404, detail="User not found")
+        conn.execute(
+            "UPDATE users SET pass_hash = ? WHERE id = ?",
+            (hash_password(body.password), user_id),
+        )
+        # revoke the target's sessions; keep the caller's token if they
+        # reset their own password
+        tok = _bearer_token(request)
+        conn.execute(
+            "DELETE FROM auth_tokens WHERE user_id = ? AND token != ?",
+            (user_id, tok or ""),
+        )
+    return {"ok": True}
+
+
 @router.delete("/users/{user_id}")
 def delete_user(user_id: int, admin: dict = Depends(require_admin)):
     if admin.get("id") is not None and admin["id"] == user_id:

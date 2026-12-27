@@ -330,3 +330,30 @@ def test_change_password():
         r = c.post("/auth/change-password", headers=_h("legacy-admin-token"), json={
             "current_password": "x" * 10, "new_password": "newpass123"})
         assert r.status_code == 400
+
+
+def test_admin_reset_password():
+    _clean()
+    with _client() as c:
+        admin = _register(c, "resetadmin")
+        user = _register(c, "resetuser")
+        uid = user["user"]["id"]
+        # non-admin cannot reset
+        r = c.post(f"/auth/users/{uid}/reset-password", headers=_h(user["token"]),
+                   json={"password": "newpass456"})
+        assert r.status_code == 403
+        # weak password rejected
+        r = c.post(f"/auth/users/{uid}/reset-password", headers=_h(admin["token"]),
+                   json={"password": "short"})
+        assert r.status_code == 422
+        # success: old password dead, target sessions revoked, new works
+        r = c.post(f"/auth/users/{uid}/reset-password", headers=_h(admin["token"]),
+                   json={"password": "newpass456"})
+        assert r.status_code == 200
+        assert c.get("/auth/me", headers=_h(user["token"])).status_code == 401
+        assert c.post("/auth/login", json={"username": "resetuser", "password": "password123"}).status_code == 401
+        assert c.post("/auth/login", json={"username": "resetuser", "password": "newpass456"}).status_code == 200
+        # unknown user 404
+        r = c.post("/auth/users/9999/reset-password", headers=_h(admin["token"]),
+                   json={"password": "newpass456"})
+        assert r.status_code == 404
