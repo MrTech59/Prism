@@ -38,7 +38,7 @@ from typing import Any, TypeVar
 from urllib.parse import urljoin
 
 import uvicorn
-from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp import FastMCP, Image
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from playwright.async_api import async_playwright, TimeoutError as PlaywrightTimeoutError
@@ -485,8 +485,8 @@ async def browser_current() -> str:
 
 
 @tool()
-async def browser_screenshot() -> str:
-    """Take a full-page screenshot and save it on the browser server."""
+async def browser_screenshot() -> list:
+    """Take a full-page screenshot and return it as an image."""
     p = await get_page()
 
     path = DOWNLOAD_DIR / "screenshot.png"
@@ -496,7 +496,7 @@ async def browser_screenshot() -> str:
         full_page=True,
     )
 
-    return f"Screenshot saved to {path}"
+    return [f"Screenshot saved to {path}", Image(path=str(path))]
 
 
 @tool()

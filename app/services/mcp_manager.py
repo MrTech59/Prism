@@ -176,7 +176,12 @@ async def call_tool(full_name: str, arguments: dict[str, Any]) -> dict:
         parts = []
         for item in result.content or []:
             text = getattr(item, "text", None)
-            parts.append(text if text is not None else str(item))
+            if text is not None:
+                parts.append(text)
+            elif getattr(item, "type", None) == "image":
+                parts.append(f"[image: {getattr(item, 'mimeType', 'image')}]")
+            else:
+                parts.append(str(item))
         content = "\n".join(parts)
         if result.isError:
             return {"ok": False, "content": content[:MAX_RESULT_CHARS], "error": content[:MAX_RESULT_CHARS] or "tool error"}
