@@ -19,10 +19,12 @@ class ConversationOut(BaseModel):
     updated_at: str
     project_id: int | None = None
     user_id: int | None = None
+    template_id: int | None = None
 
 
 class ConversationUpdate(BaseModel):
-    title: str
+    title: str | None = None
+    template_id: int | None = None  # 0 clears the persona
 
 
 @router.get("/search")
@@ -75,7 +77,7 @@ def list_conversations(limit: int = 50, offset: int = 0, user: dict = Depends(cu
     where, params = _scoped(user)
     with get_db() as conn:
         rows = conn.execute(
-            f"SELECT id, title, created_at, updated_at, project_id, user_id FROM conversations {where} "
+            f"SELECT id, title, created_at, updated_at, project_id, user_id, template_id FROM conversations {where} "
             "ORDER BY updated_at DESC LIMIT ? OFFSET ?",
             (*params, limit, offset),
         ).fetchall()
@@ -89,7 +91,7 @@ def create_conversation(user: dict = Depends(current_user)):
         cur = conn.execute(
             "INSERT INTO conversations (title, user_id) VALUES ('New chat', ?)", (uid,))
         row = conn.execute(
-            "SELECT id, title, created_at, updated_at, project_id, user_id FROM conversations WHERE id = ?",
+            "SELECT id, title, created_at, updated_at, project_id, user_id, template_id FROM conversations WHERE id = ?",
             (cur.lastrowid,),
         ).fetchone()
     return dict(row)
@@ -100,7 +102,7 @@ def _get_owned(conversation_id: int, user: dict):
     clauses = [c for c in (frag, "id = ?") if c]
     with get_db() as conn:
         row = conn.execute(
-            "SELECT id, title, created_at, updated_at, project_id, user_id "
+            "SELECT id, title, created_at, updated_at, project_id, user_id, template_id "
             f"FROM conversations WHERE {' AND '.join(clauses)}",
             (*params, conversation_id),
         ).fetchone()
@@ -125,11 +127,86 @@ def _require_owner(row: dict, user: dict) -> None:
 def rename_conversation(conversation_id: int, body: ConversationUpdate, user: dict = Depends(current_user)):
     row = _get_owned(conversation_id, user)
     _require_owner(row, user)
+    sets, params = [], []
+    if body.title is not None:
+        sets.append("title = ?")
+        params.append(body.title)
+    if body.template_id is not None:
+        tid = None if body.template_id == 0 else body.template_id
+        if tid is not None:
+            with get_db() as conn:
+                t = conn.execute(
+                    "SELECT user_id FROM prompt_templates WHERE id = ?", (tid,)
+                ).fetchone()
+            if t is None or (t["user_id"] is not None and user.get("role") != "admin"
+                             and t["user_id"] != user.get("id")):
+                raise HTTPException(status_code=400, detail="Template not found or not permitted")
+        sets.append("template_id = ?")
+        params.append(tid)
+    if not sets:
+        return row
+    params.append(conversation_id)
     with get_db() as conn:
         conn.execute(
-            "UPDATE conversations SET title = ? WHERE id = ?", (body.title, conversation_id)
+            f"UPDATE conversations SET {', '.join(sets)} WHERE id = ?", params
         )
     return _get_owned(conversation_id, user)
+
+
+@router.get("/{conversation_id}/usage")
+def conversation_usage(conversation_id: int, user: dict = Depends(current_user)):
+    """Token totals for a single conversation, per model."""
+    _get_owned(conversation_id, user)
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT model, SUM(prompt_tokens) AS p, SUM(completion_tokens) AS c "
+            "FROM conversation_usage WHERE conversation_id = ? GROUP BY model",
+            (conversation_id,),
+        ).fetchall()
+    models = {r["model"]: {"prompt": int(r["p"]), "completion": int(r["c"])} for r in rows}
+    total = sum(m["prompt"] + m["completion"] for m in models.values())
+    return {"conversation_id": conversation_id, "total": total, "models": models}
+
+
+@router.get("/{conversation_id}/export")
+def export_conversation(conversation_id: int, user: dict = Depends(current_user)):
+    """Download the conversation as Markdown."""
+    from fastapi.responses import PlainTextResponse
+    row = _get_owned(conversation_id, user)
+    with get_db() as conn:
+        msgs = conn.execute(
+            "SELECT id, role, content, created_at FROM messages "
+            "WHERE conversation_id = ? ORDER BY id", (conversation_id,),
+        ).fetchall()
+        att_rows = conn.execute(
+            "SELECT ma.message_id, a.id AS att_id, a.filename, a.mime FROM message_attachments ma "
+            "JOIN attachments a ON a.id = ma.attachment_id "
+            "JOIN messages m ON m.id = ma.message_id "
+            "WHERE m.conversation_id = ?", (conversation_id,),
+        ).fetchall()
+    atts: dict[int, list] = {}
+    for a in att_rows:
+        atts.setdefault(a["message_id"], []).append(a)
+    lines = [f"# {row['title']}", "", f"_Exported from Prism · {row['created_at']}_", ""]
+    for m in msgs:
+        who = {"user": "**You**", "assistant": "**Prism**"}.get(m["role"], f"**{m['role']}**")
+        lines.append(f"{who} · {m['created_at']}")
+        lines.append("")
+        lines.append(m["content"])
+        for a in atts.get(m["id"], []):
+            if a["mime"].startswith("image/"):
+                lines.append(f"\n![{a['filename']}](/uploads/{a['att_id']}/file)")
+            else:
+                lines.append(f"\n📎 [{a['filename']}](/uploads/{a['att_id']}/file)")
+        lines.append("")
+        lines.append("---")
+        lines.append("")
+    fname = "".join(c if c.isalnum() or c in "-_ " else "" for c in row["title"])[:60].strip() or "chat"
+    return PlainTextResponse(
+        "\n".join(lines),
+        media_type="text/markdown",
+        headers={"Content-Disposition": f'attachment; filename="{fname}.md"'},
+    )
 
 
 @router.delete("/all")

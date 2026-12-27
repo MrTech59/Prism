@@ -107,6 +107,17 @@ object Api {
     suspend fun listMessages(conversationId: Int): List<Message> =
         decode(execute(authed("/chat/$conversationId/messages").get().build()))
 
+    suspend fun listNotifications(): NotificationsResponse =
+        decode(execute(authed("/notifications").get().build()))
+
+    suspend fun markNotificationRead(id: Int) {
+        execute(authed("/notifications/$id/read").post("{}".toRequestBody(JSON)).build())
+    }
+
+    suspend fun markAllNotificationsRead() {
+        execute(authed("/notifications/read-all").post("{}".toRequestBody(JSON)).build())
+    }
+
     suspend fun listUploads(): List<UploadOut> =
         decode(execute(authed("/uploads").get().build()))
 

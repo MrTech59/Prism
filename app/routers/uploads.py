@@ -121,6 +121,26 @@ def rag_index_status(user: dict = Depends(current_user)):
     return rag.index_status()
 
 
+@router.get("/indexed")
+def indexed_documents(user: dict = Depends(current_user)):
+    return {"docs": rag.indexed_docs(user)}
+
+
+@router.post("/index/{attachment_id}")
+async def reindex_document(attachment_id: int, user: dict = Depends(current_user)):
+    result = await rag.index_attachment_async(attachment_id)
+    if not result.get("ok"):
+        raise HTTPException(status_code=400, detail=result.get("reason", "index failed"))
+    return result
+
+
+@router.delete("/index/{attachment_id}")
+def unindex_document(attachment_id: int, user: dict = Depends(current_user)):
+    if not rag.remove_from_index(attachment_id, user):
+        raise HTTPException(status_code=404, detail="Attachment not found or not permitted")
+    return {"ok": True}
+
+
 @router.post("/reindex")
 async def reindex_documents(user: dict = Depends(current_user)):
     """(Re)index all document attachments visible to this user, in background."""

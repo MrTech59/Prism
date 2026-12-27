@@ -43,6 +43,7 @@ class ChatRequest(BaseModel):
     attachments: list[int] = []
     edit_message_id: int | None = None  # edit a user message in place, truncating later messages
     telegram_notify: bool = True  # ping Telegram when a tool-using reply finishes/fails
+    use_rag: bool = True  # inject relevant document chunks into context
 
 
 class AttachmentMeta(BaseModel):
@@ -278,8 +279,9 @@ async def _stream_reply(request: ChatRequest, conversation_id: int, user: dict):
         convo = list(messages)
         usage_acc: dict[str, int] = {}
         mem_block = memory.system_block(request.message, _uid(user)) if not include_images else None
-        rag_block = await rag.context_block(request.message, user)
-        context_block = "\n\n".join(b for b in (mem_block, rag_block) if b)
+        rag_block = await rag.context_block(request.message, user, use_rag=request.use_rag)
+        persona_block = _persona_block(conversation_id, user)
+        context_block = "\n\n".join(b for b in (persona_block, mem_block, rag_block) if b)
         if context_block:
             convo.insert(0, {"role": "system", "content": context_block})
         try:
@@ -311,7 +313,7 @@ async def _stream_reply(request: ChatRequest, conversation_id: int, user: dict):
                 if not tool_calls or tool_rounds >= MAX_TOOL_ROUNDS:
                     used_model = candidate
                     completed = True
-                    _record_usage(user, candidate, usage_acc)
+                    _record_usage(user, candidate, usage_acc, conversation_id)
                     break
                 tool_rounds += 1
                 used_tools = True
@@ -422,8 +424,24 @@ async def _stream_reply(request: ChatRequest, conversation_id: int, user: dict):
     yield f"data: {json.dumps({'done': True, 'conversation_id': conversation_id})}\n\n"
 
 
-def _record_usage(user: dict, model: str, usage: dict) -> None:
-    """Accumulate token counts into token_usage (per day/user/model)."""
+def _persona_block(conversation_id: int, user: dict) -> str | None:
+    """System prompt from the conversation's assigned prompt template, if any."""
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT pt.name, pt.system_prompt, pt.user_id FROM conversations c "
+            "JOIN prompt_templates pt ON pt.id = c.template_id WHERE c.id = ?",
+            (conversation_id,),
+        ).fetchone()
+    if row is None:
+        return None
+    if (row["user_id"] is not None and user.get("role") != "admin"
+            and row["user_id"] != user.get("id")):
+        return None
+    return f"--- Persona: {row['name']} ---\n{row['system_prompt']}"
+
+
+def _record_usage(user: dict, model: str, usage: dict, conversation_id: int | None = None) -> None:
+    """Accumulate token counts into token_usage (per day/user/model) and conversation_usage."""
     prompt = int(usage.get("prompt_tokens") or 0)
     completion = int(usage.get("completion_tokens") or 0)
     if not (prompt or completion):
@@ -442,6 +460,15 @@ def _record_usage(user: dict, model: str, usage: dict) -> None:
                 " completion_tokens = completion_tokens + excluded.completion_tokens",
                 (day, uid, model, prompt, completion),
             )
+            if conversation_id:
+                conn.execute(
+                    "INSERT INTO conversation_usage (conversation_id, model, prompt_tokens, completion_tokens)"
+                    " VALUES (?,?,?,?)"
+                    " ON CONFLICT(conversation_id, model) DO UPDATE SET"
+                    " prompt_tokens = prompt_tokens + excluded.prompt_tokens,"
+                    " completion_tokens = completion_tokens + excluded.completion_tokens",
+                    (conversation_id, model, prompt, completion),
+                )
     except Exception as exc:  # noqa: BLE001
         log.warning("token usage record failed: %r", exc)
 
@@ -580,6 +607,7 @@ class RegenRequest(BaseModel):
     model: str | None = None
     temperature: float = 0.7
     reasoning_effort: str | None = None
+    use_rag: bool = True
 
 
 @router.post("/{conversation_id}/regenerate")
@@ -613,6 +641,7 @@ async def regenerate(conversation_id: int, request: RegenRequest, user: dict = D
         temperature=request.temperature,
         reasoning_effort=request.reasoning_effort,
         attachments=att_ids,
+        use_rag=request.use_rag,
     )
     return StreamingResponse(
         _stream_reply(chat_req, conversation_id, user),

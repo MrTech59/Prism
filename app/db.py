@@ -223,6 +223,22 @@ CREATE TABLE IF NOT EXISTS doc_chunks (
 
 CREATE INDEX IF NOT EXISTS idx_doc_chunks_att ON doc_chunks(attachment_id);
 CREATE INDEX IF NOT EXISTS idx_doc_chunks_user ON doc_chunks(user_id);
+
+CREATE TABLE IF NOT EXISTS conversation_usage (
+    conversation_id INTEGER NOT NULL,
+    model TEXT NOT NULL,
+    prompt_tokens INTEGER NOT NULL DEFAULT 0,
+    completion_tokens INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (conversation_id, model)
+);
+
+CREATE TABLE IF NOT EXISTS prompt_templates (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER,
+    name TEXT NOT NULL,
+    system_prompt TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 """
 
 
@@ -264,3 +280,14 @@ def init_db() -> None:
         acols = [r["name"] for r in conn.execute("PRAGMA table_info(audit_findings)")]
         if "issue_url" not in acols:
             conn.execute("ALTER TABLE audit_findings ADD COLUMN issue_url TEXT")
+        ccols = [r["name"] for r in conn.execute("PRAGMA table_info(conversations)")]
+        if "template_id" not in ccols:
+            conn.execute("ALTER TABLE conversations ADD COLUMN template_id INTEGER")
+        # FTS5 for hybrid document search — optional, skip if unsupported
+        try:
+            conn.execute(
+                "CREATE VIRTUAL TABLE IF NOT EXISTS doc_chunks_fts "
+                "USING fts5(chunk_id UNINDEXED, text)"
+            )
+        except sqlite3.OperationalError:
+            pass

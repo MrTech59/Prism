@@ -107,13 +107,52 @@ def index_attachment(att_id: int) -> dict:
         return {"ok": False, "reason": "no chunks"}
     vecs = _embed(chunks)
     with get_db() as conn:
+        if _fts_available(conn):
+            conn.execute(
+                "DELETE FROM doc_chunks_fts WHERE chunk_id IN "
+                "(SELECT id FROM doc_chunks WHERE attachment_id = ?)", (att_id,)
+            )
         conn.execute("DELETE FROM doc_chunks WHERE attachment_id = ?", (att_id,))
         conn.executemany(
             "INSERT INTO doc_chunks (attachment_id, user_id, chunk_idx, text, embedding) "
             "VALUES (?, ?, ?, ?, ?)",
             [(att_id, row["user_id"], i, c, _pack(v)) for i, (c, v) in enumerate(zip(chunks, vecs))],
         )
+        if _fts_available(conn):
+            ids = conn.execute(
+                "SELECT id, text FROM doc_chunks WHERE attachment_id = ? ORDER BY chunk_idx",
+                (att_id,),
+            ).fetchall()
+            conn.executemany(
+                "INSERT INTO doc_chunks_fts (chunk_id, text) VALUES (?, ?)",
+                [(r["id"], r["text"]) for r in ids],
+            )
     return {"ok": True, "chunks": len(chunks)}
+
+
+def _fts_available(conn) -> bool:
+    try:
+        conn.execute("SELECT 1 FROM doc_chunks_fts LIMIT 1")
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _fts_match(query: str, conn, limit: int = 30) -> dict[int, int]:
+    """BM25-ranked FTS hits → {chunk_id: rank position}."""
+    terms = [t.strip('"') for t in query.split() if len(t.strip('"')) >= 2]
+    if not terms:
+        return {}
+    match = " OR ".join(f'"{t}"' for t in terms[:12])
+    try:
+        rows = conn.execute(
+            "SELECT chunk_id FROM doc_chunks_fts WHERE doc_chunks_fts MATCH ? "
+            "ORDER BY bm25(doc_chunks_fts) LIMIT ?",
+            (match, limit),
+        ).fetchall()
+    except Exception:  # noqa: BLE001 — bad MATCH syntax etc.
+        return {}
+    return {r["chunk_id"]: i for i, r in enumerate(rows)}
 
 
 async def index_attachment_async(att_id: int) -> dict:
@@ -132,7 +171,7 @@ async def index_attachment_async(att_id: int) -> dict:
 
 
 def search(query: str, user: dict) -> list[dict]:
-    """Return top-K chunks relevant to query. Sync — run in executor."""
+    """Return top-K chunks relevant to query (hybrid vector + FTS). Sync — run in executor."""
     if not query or not query.strip():
         return []
     is_admin = user.get("role") == "admin"
@@ -140,32 +179,44 @@ def search(query: str, user: dict) -> list[dict]:
     with get_db() as conn:
         if is_admin:
             rows = conn.execute(
-                "SELECT c.chunk_idx, c.text, c.embedding, a.filename "
+                "SELECT c.id, c.chunk_idx, c.text, c.embedding, a.filename "
                 "FROM doc_chunks c JOIN attachments a ON a.id = c.attachment_id"
             ).fetchall()
+            fts = _fts_match(query, conn)
         else:
             rows = conn.execute(
-                "SELECT c.chunk_idx, c.text, c.embedding, a.filename "
+                "SELECT c.id, c.chunk_idx, c.text, c.embedding, a.filename "
                 "FROM doc_chunks c JOIN attachments a ON a.id = c.attachment_id "
                 "WHERE c.user_id = ?", (uid,),
             ).fetchall()
+            fts = {cid: rank for cid, rank in _fts_match(query, conn).items()
+                   if any(r["id"] == cid for r in rows)}
     if not rows:
         return []
     qvec = _embed([QUERY_PREFIX + query.strip()])[0]
     embs = np.stack([_unpack(r["embedding"]) for r in rows])
     scores = embs @ qvec
-    order = np.argsort(-scores)
+    # combined score: vector similarity + FTS rank bonus; FTS hits bypass the floor
+    # (exact codes/names may score low on pure semantics)
+    combined = []
+    for i, r in enumerate(rows):
+        vec = float(scores[i])
+        rank = fts.get(r["id"])
+        bonus = 0.3 / (rank + 1) if rank is not None else 0.0
+        combined.append((vec + bonus, vec, rank is not None, i))
+    combined.sort(key=lambda t: -t[0])
     hits = []
-    for i in order[:TOP_K]:
-        score = float(scores[i])
-        if score < SCORE_FLOOR:
+    for total, vec, fts_hit, i in combined[:TOP_K * 2]:
+        if vec < SCORE_FLOOR and not fts_hit:
+            continue
+        if len(hits) >= TOP_K:
             break
-        r = rows[int(i)]
+        r = rows[i]
         hits.append({
             "filename": r["filename"],
             "chunk_idx": r["chunk_idx"],
             "text": r["text"],
-            "score": round(score, 3),
+            "score": round(vec, 3),
         })
     return hits
 
@@ -177,9 +228,9 @@ def format_block(hits: list[dict]) -> str:
     return "\n\n".join(parts)
 
 
-async def context_block(query: str, user: dict) -> str | None:
+async def context_block(query: str, user: dict, use_rag: bool = True) -> str | None:
     """Async wrapper: embed + search in a thread so the event loop stays free."""
-    if not enabled():
+    if not enabled() or not use_rag:
         return None
     try:
         loop = asyncio.get_event_loop()
@@ -197,3 +248,39 @@ def index_status() -> dict:
             "SELECT COUNT(*) c FROM attachments WHERE mime NOT LIKE 'image/%'"
         ).fetchone()["c"]
     return {"chunks": chunks, "indexed_docs": docs, "total_docs": total_docs}
+
+
+def remove_from_index(att_id: int, user: dict) -> bool:
+    """Delete all chunks (+FTS rows) for an attachment. Owner or admin only."""
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT user_id FROM attachments WHERE id = ?", (att_id,)
+        ).fetchone()
+        if row is None:
+            return False
+        if user.get("role") != "admin" and row["user_id"] != user.get("id"):
+            return False
+        conn.execute("DELETE FROM doc_chunks WHERE attachment_id = ?", (att_id,))
+        if _fts_available(conn):
+            conn.execute(
+                "DELETE FROM doc_chunks_fts WHERE chunk_id NOT IN "
+                "(SELECT id FROM doc_chunks)"
+            )
+    return True
+
+
+def indexed_docs(user: dict) -> list[dict]:
+    """Documents that currently have indexed chunks, scoped to the user."""
+    is_admin = user.get("role") == "admin"
+    sql = (
+        "SELECT a.id, a.filename, a.mime, a.size, a.created_at, COUNT(c.id) AS chunks "
+        "FROM attachments a JOIN doc_chunks c ON c.attachment_id = a.id "
+    )
+    params: tuple = ()
+    if not is_admin:
+        sql += "WHERE a.user_id = ? "
+        params = (user.get("id"),)
+    sql += "GROUP BY a.id ORDER BY a.id DESC"
+    with get_db() as conn:
+        rows = conn.execute(sql, params).fetchall()
+    return [dict(r) for r in rows]

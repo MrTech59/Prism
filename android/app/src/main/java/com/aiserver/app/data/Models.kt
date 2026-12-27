@@ -112,6 +112,23 @@ data class AuthResponse(
 @Serializable
 data class MeResponse(val user: AuthUser = AuthUser())
 
+@Serializable
+data class NotificationItem(
+    val id: Int,
+    val kind: String = "",
+    val title: String = "",
+    val body: String = "",
+    val conversation_id: Int? = null,
+    val created_at: String = "",
+    val read: Int = 0,
+)
+
+@Serializable
+data class NotificationsResponse(
+    val unread: Int = 0,
+    val items: List<NotificationItem> = emptyList(),
+)
+
 /** Bridges the full-screen attachment library back to the chat composer. */
 object AttachmentBus {
     val picked = kotlinx.coroutines.flow.MutableStateFlow<UploadOut?>(null)
