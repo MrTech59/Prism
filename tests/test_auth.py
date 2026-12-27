@@ -25,14 +25,21 @@ init_db()
 from app.main import app  # noqa: E402
 
 TABLES = ("conversations", "projects", "memories", "scheduled_tasks",
-          "attachments", "users", "auth_tokens",
-          "audit_fixes", "audit_findings", "audit_jobs", "audit_repos")
+          "attachments", "users", "auth_tokens", "registration_invites",
+          "audit_fixes", "audit_findings", "audit_jobs", "audit_repos",
+          "notifications", "prompt_templates", "token_usage", "conversation_usage")
 
 
 def _clean():
     with get_db() as conn:
         for t in TABLES:
             conn.execute(f"DELETE FROM {t}")
+        # These legacy tests exercise open registration; production installs
+        # seed invite-only via .env.example.
+        conn.execute(
+            "INSERT INTO app_settings (key, value) VALUES ('auth_registration_mode', 'open') "
+            "ON CONFLICT(key) DO UPDATE SET value = 'open'"
+        )
 
 
 def _client():
@@ -168,11 +175,10 @@ def test_admin_routes_forbidden_for_users():
     with _client() as c:
         u = _register(c, "pleb")["token"]  # first user -> admin actually; make second
         u2 = _register(c, "pleb2")["token"]
-        for path in ("/mcp/servers", "/workspace/files"):
+        for path in ("/mcp/servers", "/workspace/files", "/audit/repos",
+                     "/audit/findings", "/audit/jobs", "/auth/users"):
             assert c.get(path, headers=_h(u2)).status_code == 403, path
-        # audit reads are open to users; mutations stay admin-only
-        assert c.get("/audit/repos", headers=_h(u2)).status_code == 200
-        assert c.get("/audit/findings", headers=_h(u2)).status_code == 200
+        # audit mutations stay admin-only as well
         assert c.post("/audit/repos", headers=_h(u2),
                       json={"repo_url": "https://github.com/a/b"}).status_code == 403
         assert c.post("/audit/fix-batch?repo_id=1", headers=_h(u2)).status_code == 403
