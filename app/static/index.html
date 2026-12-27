@@ -171,7 +171,7 @@
   .msg-action:hover { color: var(--text); background: #333; }
   .msg-action svg { width: 13px; height: 13px; }
 
-  #edit-overlay, #pw-overlay, #resetpw-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); display: flex; align-items: center; justify-content: center; z-index: 15; }
+  #edit-overlay, #pw-overlay, #resetpw-overlay, #newuser-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); display: flex; align-items: center; justify-content: center; z-index: 15; }
   #edit-box { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 20px; width: min(560px, 92vw); }
   #edit-box h3 { font-size: 15px; margin-bottom: 12px; }
   #edit-text { width: 100%; background: #2a2a2a; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-family: inherit; font-size: 14px; resize: vertical; min-height: 90px; }
@@ -249,7 +249,7 @@
   .msg { animation: msgIn .25s ease-out; }
   @keyframes overlayIn { from { opacity: 0; } to { opacity: 1; } }
   @keyframes popIn { from { opacity: 0; transform: translateY(10px) scale(.97); } to { opacity: 1; transform: none; } }
-  #lib-overlay, #settings-overlay, #edit-overlay, #pw-overlay, #resetpw-overlay { animation: overlayIn .15s ease-out; }
+  #lib-overlay, #settings-overlay, #edit-overlay, #pw-overlay, #resetpw-overlay, #newuser-overlay { animation: overlayIn .15s ease-out; }
   #lib-box, #settings-box, #edit-box, #login-box { animation: popIn .18s ease-out; }
   @keyframes caret { 50% { opacity: 0; } }
   .msg.streaming .bubble::after {
@@ -484,18 +484,12 @@
     </div>
     <div class="set-page hidden" id="page-users">
     <div class="set-section">
-      <div class="set-label">User accounts</div>
+      <div class="set-label" style="display:flex;align-items:center;justify-content:space-between">
+        User accounts
+        <button class="icon" id="user-add-open" title="Add user" style="font-size:15px">👤</button>
+      </div>
       <div class="set-hint" style="margin-bottom:6px">Each account gets its own chats, projects, memory, uploads, and scheduled tasks. Admins see everything.</div>
       <div id="user-list"></div>
-      <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
-        <input id="user-new-name" class="set-select" placeholder="username" style="flex:1;min-width:110px">
-        <input id="user-new-pass" class="set-select" type="password" placeholder="password (min 8 chars)" style="flex:1;min-width:110px">
-        <select id="user-new-role" class="set-select" style="width:90px">
-          <option value="user">user</option>
-          <option value="admin">admin</option>
-        </select>
-        <button class="set-btn" id="user-add">Add</button>
-      </div>
       <div id="user-status" class="set-hint"></div>
       <label class="set-row" style="margin-top:10px" title="When off, only admins can create accounts">
         <input type="checkbox" id="reg-open"> Allow new account registration
@@ -539,10 +533,6 @@
         <span>Audit tools for the chat agent</span>
       </label>
     </div>
-    <div class="set-section" style="margin-top:16px">
-      <div class="set-label">Dashboard access</div>
-      <div class="set-hint" style="margin-bottom:6px" id="auth-token-hint">Password/token required to open the dashboard and API.</div>
-      <input id="auth-token" class="set-select" type="password" placeholder="New password (min 8 chars)">
     </div>
     </div>
     <div id="edit-actions">
@@ -607,6 +597,23 @@
     <div id="edit-actions">
       <button id="pw-cancel" class="set-btn secondary">Cancel</button>
       <button id="pw-save" class="set-btn">Change</button>
+    </div>
+  </div>
+</div>
+
+<div id="newuser-overlay" class="hidden">
+  <div id="edit-box" style="width:min(380px,92vw)">
+    <h3>New user</h3>
+    <input id="user-new-name" class="set-select" placeholder="username" autocomplete="off" style="width:100%;padding:9px;border-radius:8px;border:1px solid var(--border);background:#2a2a2a;color:var(--text);margin-bottom:8px">
+    <input id="user-new-pass" type="password" placeholder="password (min 8 chars)" autocomplete="new-password" style="width:100%;padding:9px;border-radius:8px;border:1px solid var(--border);background:#2a2a2a;color:var(--text);margin-bottom:8px">
+    <select id="user-new-role" class="set-select" style="width:100%;padding:9px;border-radius:8px;border:1px solid var(--border);background:#2a2a2a;color:var(--text);margin-bottom:10px">
+      <option value="user">user</option>
+      <option value="admin">admin</option>
+    </select>
+    <div id="newuser-error" class="login-hint" style="color:#c0392b;margin-bottom:8px"></div>
+    <div id="edit-actions">
+      <button id="newuser-cancel" class="set-btn secondary">Cancel</button>
+      <button id="user-add" class="set-btn">Add</button>
     </div>
   </div>
 </div>
@@ -940,6 +947,16 @@ async function loadUsers() {
   }
 }
 
+$('user-add-open').onclick = () => {
+  $('user-new-name').value = $('user-new-pass').value = '';
+  $('newuser-error').textContent = '';
+  $('newuser-overlay').classList.remove('hidden');
+  $('user-new-name').focus();
+};
+$('newuser-cancel').onclick = () => $('newuser-overlay').classList.add('hidden');
+$('newuser-overlay').addEventListener('click', (e) => {
+  if (e.target === $('newuser-overlay')) $('newuser-overlay').classList.add('hidden');
+});
 $('user-add').onclick = async () => {
   const username = $('user-new-name').value.trim();
   const password = $('user-new-pass').value;
@@ -952,9 +969,11 @@ $('user-add').onclick = async () => {
     });
     $('user-new-name').value = '';
     $('user-new-pass').value = '';
+    $('newuser-overlay').classList.add('hidden');
     $('user-status').textContent = `Account "${username}" created.`;
     loadUsers();
   } catch (e) {
+    $('newuser-error').textContent = `Create failed: ${e.message}`;
     $('user-status').textContent = `Create failed: ${e.message}`;
   }
 };
@@ -1974,7 +1993,7 @@ $('settings-close').onclick = () => $('settings-overlay').classList.add('hidden'
 $('settings-x').onclick = () => $('settings-overlay').classList.add('hidden');
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
-  for (const id of ['settings-overlay', 'audit-overlay', 'lib-overlay', 'edit-overlay', 'pw-overlay', 'resetpw-overlay']) {
+  for (const id of ['settings-overlay', 'audit-overlay', 'lib-overlay', 'edit-overlay', 'pw-overlay', 'resetpw-overlay', 'newuser-overlay']) {
     const el = $(id);
     if (el && !el.classList.contains('hidden')) { el.classList.add('hidden'); return; }
   }
@@ -2000,10 +2019,6 @@ $('settings-save-all').onclick = async () => {
     if ($('github-webhook-secret').value.trim()) body.github_webhook_secret = $('github-webhook-secret').value.trim();
     body.audit_enabled = $('audit-enabled').checked;
     body.registration_open = $('reg-open').checked;
-    if ($('auth-token').value.trim()) {
-      if ($('auth-token').value.trim().length < 8) { alert('Password must be at least 8 characters'); btn.textContent = 'Save all'; btn.disabled = false; return; }
-      body.api_token = $('auth-token').value.trim();
-    }
     const res = await api('/settings', { method: 'PUT', body: JSON.stringify(body) });
     if (!res.ok) {
       const d = await res.json().catch(() => ({}));
@@ -2013,14 +2028,7 @@ $('settings-save-all').onclick = async () => {
       $('tracking-key').value = '';
       $('github-token').value = '';
       $('github-webhook-secret').value = '';
-      if (body.api_token) {
-        // adopt the new token immediately so the session stays logged in
-        state.token = body.api_token;
-        localStorage.setItem('ai_token', state.token);
-        $('auth-token').value = '';
-        $('token-input').value = state.token;
-        await loadSettingsPanel();
-      } else if (body.api_key) {
+      if (body.api_key) {
         await loadSettingsPanel(); // refresh key status + model list
       }
       btn.textContent = 'Saved ✓';
@@ -2053,9 +2061,6 @@ async function loadSettingsPanel() {
     $('codeexec-image').value = s.code_exec_image || '';
     $('codeexec-network').value = s.code_exec_network || 'none';
     $('coding-mode').checked = !!s.coding_mode;
-    $('auth-token-hint').textContent = s.api_token_set
-      ? 'Custom password set — overrides the server .env token.'
-      : 'Using the server .env token (changeme). Set a custom password below.';
     $('github-token').value = '';
     $('github-webhook-secret').value = '';
     $('audit-enabled').checked = s.audit_enabled !== false;
