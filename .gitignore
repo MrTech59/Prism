@@ -9,3 +9,4 @@ __pycache__/
 *.tar
 browser_mcp/.env
 .helix-worktrees/
+acme-board-report.pdf
