@@ -22,7 +22,8 @@ a:hover { text-decoration: underline; }
 /* nav */
 .nav { position: sticky; top: 0; z-index: 10; background: rgba(14,15,13,.85); backdrop-filter: blur(10px); border-bottom: 1px solid var(--border); }
 .nav-inner { display: flex; align-items: center; justify-content: space-between; height: 56px; }
-.brand { font-weight: 700; font-size: 18px; color: var(--text); letter-spacing: .5px; }
+.brand { font-weight: 700; font-size: 18px; color: var(--text); letter-spacing: .5px; display: inline-flex; align-items: center; gap: 7px; }
+.brand-mark { width: 20px; height: 20px; color: var(--accent); }
 .nav nav { display: flex; gap: 22px; align-items: center; }
 .nav nav a { color: var(--muted); font-size: 14px; }
 .nav nav a:hover { color: var(--text); text-decoration: none; }
