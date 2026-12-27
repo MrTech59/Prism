@@ -179,6 +179,14 @@ if grep -q '^TTS_ENABLED=true' "$ENV_FILE"; then
   fi
 fi
 
+# ---------- embedding model (RAG) ----------
+say "Downloading local embedding model for document search (~100MB, one-time)"
+venv/bin/python - <<'PY' || warn "Embedding model download failed — it will retry on first use"
+from app.services import rag
+rag._embed(["warmup"])
+print("embedding model ready")
+PY
+
 # ---------- seed app settings ----------
 say "Seeding default settings"
 venv/bin/python - <<'PY' || warn "settings seed failed (non-fatal)"

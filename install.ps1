@@ -138,6 +138,14 @@ if ((Get-Content $EnvFile -Raw) -match '(?m)^TTS_ENABLED=true') {
   }
 }
 
+# ---------- embedding model (RAG) ----------
+Say 'Downloading local embedding model for document search (~100MB, one-time)'
+Push-Location $SrcDir
+try {
+  & $VenvPy -c "from app.services import rag; rag._embed(['warmup']); print('embedding model ready')" 2>$null
+  if ($LASTEXITCODE -ne 0) { Warn 'Embedding model download failed - it will retry on first use' }
+} finally { Pop-Location }
+
 # ---------- seed app settings ----------
 Say 'Seeding default settings'
 Push-Location $SrcDir
