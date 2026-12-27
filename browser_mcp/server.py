@@ -11,7 +11,10 @@ Chromium bundled with Playwright (`BROWSER_HEADLESS`, default true).
 
 Environment:
     MCP_HOST / MCP_PORT     bind address (default 127.0.0.1:8812)
-    BROWSER_MCP_TOKEN       bearer token Prism must send (optional)
+    BROWSER_MCP_TOKEN       bearer token Prism must send (optional);
+                            also accepted as ?token= query param so
+                            clients that can't set headers (e.g. ChatGPT
+                            via Secure MCP Tunnel) can authenticate
     CLOAK_CDP_URL           CDP endpoint; empty = local Chromium
     BROWSER_HEADLESS        "false" for a visible browser window (xvfb)
     CLOAK_START_URL         page opened on fresh tabs (default google.com)
@@ -136,13 +139,22 @@ class BearerAuthMiddleware:
                     auth = v.decode("latin-1")
                     break
             if auth != f"Bearer {BROWSER_MCP_TOKEN}":
-                resp = JSONResponse(
-                    {"error": "unauthorized"},
-                    status_code=401,
-                    headers={"WWW-Authenticate": 'Bearer realm="prism-browser"'},
-                )
-                await resp(scope, receive, send)
-                return
+                # header-less clients (Secure MCP Tunnel profiles) can carry
+                # the token in the configured server URL's query string
+                qs = scope.get("query_string", b"").decode("latin-1")
+                token_param = ""
+                for part in qs.split("&"):
+                    if part.startswith("token="):
+                        token_param = part[6:]
+                        break
+                if token_param != BROWSER_MCP_TOKEN:
+                    resp = JSONResponse(
+                        {"error": "unauthorized"},
+                        status_code=401,
+                        headers={"WWW-Authenticate": 'Bearer realm="prism-browser"'},
+                    )
+                    await resp(scope, receive, send)
+                    return
         await self.app(scope, receive, send)
 
 
