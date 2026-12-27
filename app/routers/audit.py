@@ -30,6 +30,7 @@ class RepoPatch(BaseModel):
     default_branch: str | None = None
     github_token: str | None = None
     webhook_secret: str | None = None
+    semgrep_rules: str | None = None  # custom YAML rules; "" clears
 
 
 class FindingPatch(BaseModel):
@@ -83,6 +84,8 @@ def patch_repo(repo_id: int, body: RepoPatch, admin: dict = Depends(require_admi
     # secrets: empty string clears
     if "github_token" in fields and fields["github_token"] == "":
         fields["github_token"] = None
+    if "semgrep_rules" in fields and fields["semgrep_rules"] == "":
+        fields["semgrep_rules"] = None
     if not audit_store.update_repo(repo_id, fields):
         raise HTTPException(status_code=404, detail="Repo not found")
     return {"ok": True}
@@ -113,6 +116,104 @@ def webhook_info(repo_id: int, admin: dict = Depends(require_admin)):
         "secret": repo.get("webhook_secret"),
         "events": ["push", "release", "ping"],
         "content_type": "application/json",
+    }
+
+
+# ---------- auditor config (public URL + global semgrep rules) ----------
+
+
+class AuditConfigIn(BaseModel):
+    public_url: str | None = None
+    semgrep_rules: str | None = None
+
+
+@router.get("/config")
+def get_audit_config(admin: dict = Depends(require_admin)):
+    return auditor.audit_config()
+
+
+@router.put("/config")
+def put_audit_config(body: AuditConfigIn, admin: dict = Depends(require_admin)):
+    auditor.set_audit_config(body.public_url, body.semgrep_rules)
+    return {"ok": True}
+
+
+# ---------- webhook auto-registration ----------
+
+
+@router.post("/repos/{repo_id}/webhook-register")
+async def webhook_register(repo_id: int, admin: dict = Depends(require_admin)):
+    try:
+        return await auditor.register_webhook(repo_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.delete("/repos/{repo_id}/webhook")
+async def webhook_unregister(repo_id: int, admin: dict = Depends(require_admin)):
+    try:
+        return await auditor.unregister_webhook(repo_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+# ---------- SARIF export ----------
+
+_SARIF_LEVEL = {"critical": "error", "high": "error", "medium": "warning",
+                "low": "note", "info": "note"}
+
+
+@router.get("/repos/{repo_id}/sarif")
+def repo_sarif(repo_id: int):
+    """Export findings as SARIF 2.1.0 for CI dashboards / code scanning."""
+    repo = audit_store.get_repo(repo_id)
+    if not repo:
+        raise HTTPException(status_code=404, detail="Repo not found")
+    findings = audit_store.list_findings(repo_id=repo_id, limit=5000)
+    rules, seen = [], set()
+    results = []
+    for f in findings:
+        fp = f.get("fingerprint") or f["id"]
+        if fp not in seen:
+            seen.add(fp)
+            rules.append({
+                "id": fp,
+                "name": f["title"][:120],
+                "shortDescription": {"text": f["title"][:200]},
+                "properties": {"severity": f["severity"], "source": f["source"]},
+            })
+        loc = None
+        if f.get("file_path"):
+            loc = {"physicalLocation": {
+                "artifactLocation": {"uri": f["file_path"]},
+                "region": {"startLine": f.get("start_line") or 1,
+                           "endLine": f.get("end_line") or f.get("start_line") or 1},
+            }}
+        results.append({
+            "ruleId": fp,
+            "level": _SARIF_LEVEL.get(f["severity"], "warning"),
+            "message": {"text": f["explanation"] or f["title"]},
+            "locations": [loc] if loc else [],
+            "properties": {
+                "status": f["status"], "severity": f["severity"],
+                "confidence": f.get("confidence"), "cwe": f.get("cwe"),
+                "cve": f.get("cve"), "source": f["source"],
+            },
+        })
+    return {
+        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+        "version": "2.1.0",
+        "runs": [{
+            "tool": {
+                "driver": {
+                    "name": "Prism Auditor",
+                    "version": "1.0",
+                    "informationUri": "https://github.com/MrTech59/Prism",
+                    "rules": rules,
+                },
+            },
+            "results": results,
+        }],
     }
 
 

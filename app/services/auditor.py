@@ -22,7 +22,7 @@ from datetime import datetime, timedelta, timezone
 import httpx
 
 from ..db import get_db
-from ..settings_store import get_app_setting
+from ..settings_store import get_app_setting, set_app_setting
 from . import audit_ai, audit_git, audit_scanners, audit_store, telegram
 
 log = logging.getLogger(__name__)
@@ -514,3 +514,87 @@ TOOL_DEFS = [
         "description": "Show recent security audit jobs and their status.",
         "parameters": {"type": "object", "properties": {}}}},
 ]
+
+
+# ---------- webhook auto-registration + audit config ----------
+
+WEBHOOK_EVENTS = ["push", "release"]
+
+
+def audit_config() -> dict:
+    """Non-secret auditor settings shown in the UI."""
+    return {
+        "public_url": get_app_setting("audit_public_url") or "",
+        "semgrep_rules": get_app_setting("audit_semgrep_rules") or "",
+    }
+
+
+def set_audit_config(public_url: str | None, semgrep_rules: str | None) -> None:
+    if public_url is not None:
+        set_app_setting("audit_public_url", public_url.strip().rstrip("/"))
+    if semgrep_rules is not None:
+        set_app_setting("audit_semgrep_rules", semgrep_rules)
+
+
+def _gh_headers(repo: dict) -> dict:
+    token = repo.get("github_token") or get_app_setting("github_token")
+    headers = {"Accept": "application/vnd.github+json",
+               "X-GitHub-Api-Version": "2022-11-28"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    return headers
+
+
+async def register_webhook(repo_id: int) -> dict:
+    """Create (or update) the GitHub webhook for a monitored repo."""
+    repo = audit_store.get_repo(repo_id)
+    if not repo:
+        raise ValueError("Repository not found")
+    if not (repo.get("github_token") or get_app_setting("github_token")):
+        raise ValueError("A GitHub token is required — set one on the repo or in Settings → Advanced")
+    base = get_app_setting("audit_public_url")
+    if not base:
+        raise ValueError("Set the auditor public URL first (Repositories tab → Webhook setup)")
+    webhook_url = f"{base.rstrip('/')}/audit/webhook"
+    secret = repo.get("webhook_secret")
+    if not secret:
+        secret = _gen_webhook_secret()
+        audit_store.update_repo(repo_id, {"webhook_secret": secret})
+        repo["webhook_secret"] = secret
+    payload = {
+        "name": "web",
+        "active": True,
+        "events": WEBHOOK_EVENTS,
+        "config": {
+            "url": webhook_url,
+            "content_type": "json",
+            "secret": secret,
+            "insecure_ssl": "0",
+        },
+    }
+    hook_id = repo.get("webhook_hook_id")
+    method = "PATCH" if hook_id else "POST"
+    path = (f"/repos/{repo['owner']}/{repo['name']}/hooks/{hook_id}"
+            if hook_id else f"/repos/{repo['owner']}/{repo['name']}/hooks")
+    async with httpx.AsyncClient(timeout=20, headers=_gh_headers(repo)) as client:
+        r = await client.request(method, f"{GH_API}{path}", json=payload)
+        if r.status_code not in (200, 201):
+            raise ValueError(f"GitHub API {r.status_code}: {r.text[:300]}")
+        new_id = r.json().get("id", hook_id)
+    audit_store.update_repo(repo_id, {"webhook_hook_id": new_id})
+    return {"ok": True, "hook_id": new_id, "url": webhook_url, "events": WEBHOOK_EVENTS}
+
+
+async def unregister_webhook(repo_id: int) -> dict:
+    repo = audit_store.get_repo(repo_id)
+    if not repo:
+        raise ValueError("Repository not found")
+    hook_id = repo.get("webhook_hook_id")
+    if hook_id:
+        async with httpx.AsyncClient(timeout=20, headers=_gh_headers(repo)) as client:
+            r = await client.delete(
+                f"{GH_API}/repos/{repo['owner']}/{repo['name']}/hooks/{hook_id}")
+            if r.status_code not in (200, 204, 404):
+                raise ValueError(f"GitHub API {r.status_code}: {r.text[:300]}")
+    audit_store.update_repo(repo_id, {"webhook_hook_id": None})
+    return {"ok": True}

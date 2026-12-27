@@ -66,7 +66,7 @@ def create_repo(owner: str, name: str, repo_url: str, branch: str,
 def update_repo(repo_id: int, fields: dict) -> bool:
     allowed = {"enabled", "scan_interval_hours", "webhook_secret", "github_token",
                "default_branch", "last_commit_sha", "last_audit_at", "next_audit_at",
-               "status", "status_detail"}
+               "status", "status_detail", "webhook_hook_id", "semgrep_rules"}
     sets = {k: v for k, v in fields.items() if k in allowed}
     if not sets:
         return False

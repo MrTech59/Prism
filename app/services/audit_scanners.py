@@ -23,7 +23,7 @@ from datetime import datetime, timezone
 from ..config import get_settings
 from ..db import get_db
 from ..settings_store import get_app_setting
-from . import audit_git
+from . import audit_git, audit_store
 
 log = logging.getLogger(__name__)
 
@@ -107,9 +107,36 @@ async def _read_out(job_id: int, name: str) -> str | None:
 # ---------- scanner invocations ----------
 
 
+async def _write_out(job_id: int, name: str, content: str) -> None:
+    """Drop a file into the job's /out dir (host-side, before the container runs)."""
+    import base64
+    path = f"{_out_root()}/{job_id}/{name}"
+    b64 = base64.b64encode(content.encode()).decode()
+    if audit_git.backend() == "docker":
+        await _ssh(audit_git._host(), f"mkdir -p {shlex.quote(path.rsplit('/', 1)[0])} && "
+                   f"echo {b64} | base64 -d > {shlex.quote(path)}")
+    else:
+        from pathlib import Path
+        p = Path(path)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(content)
+
+
 async def _scan_semgrep(repo_id: int, job_id: int) -> tuple[str | None, str | None]:
+    configs = ["/opt/prism-audit/rules.yml"]
+    # per-repo rules + optional global rule pack, written into /out pre-run
+    repo = audit_store.get_repo(repo_id) or {}
+    rule_sources = [
+        ("repo_rules.yml", repo.get("semgrep_rules")),
+        ("global_rules.yml", get_app_setting("audit_semgrep_rules")),
+    ]
+    for fname, rules in rule_sources:
+        if rules and rules.strip():
+            await _write_out(job_id, fname, rules)
+            configs.append(f"/out/{fname}")
+    cfg_args = " ".join(f"--config {c}" for c in configs)
     inner = (
-        "semgrep scan --config /opt/prism-audit/rules.yml --json --quiet "
+        f"semgrep scan {cfg_args} --json --quiet "
         "/src > /out/semgrep.json 2>/out/semgrep.err; "
         "echo $? > /out/semgrep.code"
     )

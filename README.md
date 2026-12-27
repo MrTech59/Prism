@@ -184,6 +184,6 @@ sample-files/homebrew-recipes.pdf
 - [x] Android companion app
 - [x] Security auditor — GitHub repo monitoring, sandboxed SAST/secret/dependency scanning, AI triage + investigation
 - [x] Multi-user accounts — per-user chats/projects/memory/uploads; first registrant is admin, legacy token = admin
-- [ ] Auditor: custom Semgrep rules and per-repo rule packs
-- [ ] Auditor: GitHub webhook auto-registration (currently manual setup)
-- [ ] Auditor: SARIF/report export and CI integrations
+- [x] Auditor: custom Semgrep rules and per-repo rule packs (global rules in Auditor config + per-repo YAML)
+- [x] Auditor: GitHub webhook auto-registration — one-click from the repo card (push/release events, HMAC secret auto-generated)
+- [x] Auditor: SARIF export — `GET /audit/repos/{id}/sarif` returns SARIF 2.1.0 for CI dashboards/code scanning

@@ -648,6 +648,17 @@
           <button class="audit-mini primary" id="audit-repo-add">Add</button>
         </div>
         <div class="set-hint admin-only" style="margin-bottom:10px">Public repos work without a token. Add a GitHub PAT in Settings → Advanced for private repos and fewer rate limits. Webhooks: POST /audit/webhook (HMAC-signed); polling runs automatically as fallback.</div>
+        <div class="set-section admin-only" style="margin-bottom:12px">
+          <div class="set-label">Webhook &amp; rules setup</div>
+          <div class="set-hint" style="margin-bottom:6px">Public URL Prism is reachable at — needed for one-click webhook registration (e.g. https://prism.example.com or your tunnel URL).</div>
+          <div style="display:flex;gap:6px">
+            <input id="audit-public-url" class="set-select" placeholder="https://your-prism-host" style="flex:1">
+            <button class="set-btn" id="audit-config-save">Save</button>
+          </div>
+          <div class="set-hint" style="margin:8px 0 4px">Global Semgrep rules (YAML) — applied to every repo's scans, in addition to each repo's own rules.</div>
+          <textarea id="audit-global-rules" class="set-select" rows="4" placeholder="rules:&#10;  - id: my-rule&#10;    ..." style="width:100%;font-family:monospace;font-size:12px"></textarea>
+          <div id="audit-config-status" class="set-hint" style="margin-top:4px"></div>
+        </div>
         <div id="audit-repo-list"></div>
       </div>
       <div class="set-page hidden" id="apage-findings">
@@ -3256,6 +3267,9 @@ function renderAuditRepos() {
         ${r.enabled ? '' : '<span class="val-badge val-false_positive">paused</span>'}
         <span class="repo-actions admin-only">
           <button class="audit-mini primary" data-act="audit">Audit now</button>
+          <button class="audit-mini" data-act="webhook">${r.webhook_hook_id ? 'Webhook ✓' : 'Webhook'}</button>
+          <button class="audit-mini" data-act="sarif" title="Download SARIF report">SARIF</button>
+          <button class="audit-mini" data-act="rules" title="Custom Semgrep rules for this repo">Rules</button>
           <button class="audit-mini" data-act="toggle">${r.enabled ? 'Pause' : 'Resume'}</button>
           <button class="audit-mini danger" data-act="del">Delete</button>
         </span>
@@ -3265,6 +3279,14 @@ function renderAuditRepos() {
         last audit ${r.last_audit_at ? r.last_audit_at.slice(0, 16).replace('T', ' ') : 'never'} ·
         commit ${(r.last_commit_sha || '').slice(0, 10) || '—'} · findings ${sevTxt}
         ${r.status_detail ? ` · <span style="color:#c0392b">${r.status_detail}</span>` : ''}
+        ${r.semgrep_rules ? ' · <span style="color:var(--accent2)">custom rules</span>' : ''}
+      </div>
+      <div class="repo-rules hidden" data-rules-for="${r.id}">
+        <textarea class="set-select" rows="6" style="width:100%;font-family:monospace;font-size:12px;margin-top:8px" placeholder="Semgrep rules YAML for this repo…">${_esc(r.semgrep_rules || '')}</textarea>
+        <div style="display:flex;gap:6px;margin-top:6px;justify-content:flex-end">
+          <button class="audit-mini" data-rules-cancel>Cancel</button>
+          <button class="audit-mini primary" data-rules-save>Save rules</button>
+        </div>
       </div>`;
     card.querySelector('[data-act=audit]').onclick = async () => {
       const res = await api(`/audit/repos/${r.id}/audit`, { method: 'POST' });
@@ -3279,6 +3301,44 @@ function renderAuditRepos() {
     card.querySelector('[data-act=del]').onclick = async () => {
       if (!confirm(`Remove ${r.owner}/${r.name} and all its findings?`)) return;
       await api(`/audit/repos/${r.id}`, { method: 'DELETE' });
+      loadAuditRepos();
+    };
+    card.querySelector('[data-act=webhook]').onclick = async () => {
+      const btn = card.querySelector('[data-act=webhook]');
+      btn.disabled = true;
+      try {
+        if (r.webhook_hook_id) {
+          await api(`/audit/repos/${r.id}/webhook`, { method: 'DELETE' });
+        } else {
+          const res = await api(`/audit/repos/${r.id}/webhook-register`, { method: 'POST' });
+          const d = await res.json();
+          if (!res.ok) { alert(d.detail || 'Webhook registration failed'); btn.disabled = false; return; }
+          alert(`Webhook registered → ${d.url}`);
+        }
+        loadAuditRepos();
+      } catch (e) { alert(e.message); btn.disabled = false; }
+    };
+    card.querySelector('[data-act=sarif]').onclick = async () => {
+      try {
+        const res = await fetch(`/audit/repos/${r.id}/sarif`, {
+          headers: { Authorization: 'Bearer ' + state.token },
+        });
+        if (!res.ok) throw new Error('Export failed');
+        const blob = await res.blob();
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `${r.owner}-${r.name}.sarif`;
+        a.click();
+        URL.revokeObjectURL(a.href);
+      } catch (e) { alert(e.message); }
+    };
+    const rulesBox = card.querySelector('.repo-rules');
+    card.querySelector('[data-act=rules]').onclick = () => rulesBox.classList.toggle('hidden');
+    card.querySelector('[data-rules-cancel]').onclick = () => rulesBox.classList.add('hidden');
+    card.querySelector('[data-rules-save]').onclick = async () => {
+      const yaml = rulesBox.querySelector('textarea').value;
+      await api(`/audit/repos/${r.id}`, { method: 'PATCH', body: JSON.stringify({ semgrep_rules: yaml }) });
+      rulesBox.classList.add('hidden');
       loadAuditRepos();
     };
     el.appendChild(card);
@@ -3298,6 +3358,28 @@ function fillAuditRepoSelects() {
     sel.value = cur;
   }
 }
+
+// ---------- auditor config ----------
+async function loadAuditConfig() {
+  try {
+    const c = await (await api('/audit/config')).json();
+    $('audit-public-url').value = c.public_url || '';
+    $('audit-global-rules').value = c.semgrep_rules || '';
+  } catch (e) { /* non-admin or error — section is admin-only anyway */ }
+}
+$('audit-config-save').onclick = async () => {
+  $('audit-config-status').textContent = 'Saving…';
+  try {
+    await api('/audit/config', {
+      method: 'PUT',
+      body: JSON.stringify({
+        public_url: $('audit-public-url').value,
+        semgrep_rules: $('audit-global-rules').value,
+      }),
+    });
+    $('audit-config-status').textContent = 'Saved ✓';
+  } catch (e) { $('audit-config-status').textContent = e.message || 'Save failed'; }
+};
 
 $('audit-repo-add').onclick = async () => {
   const url = $('audit-repo-url').value.trim();
@@ -3465,6 +3547,7 @@ function openAuditOverlay(tab, params) {
       p.classList.toggle('hidden', p.id !== 'apage-' + tab));
   }
   loadAuditRepos();
+  loadAuditConfig();
   if (tab === 'findings') {
     // wait for repo options to populate before applying filters
     setTimeout(() => {

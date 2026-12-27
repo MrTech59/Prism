@@ -280,6 +280,11 @@ def init_db() -> None:
         acols = [r["name"] for r in conn.execute("PRAGMA table_info(audit_findings)")]
         if "issue_url" not in acols:
             conn.execute("ALTER TABLE audit_findings ADD COLUMN issue_url TEXT")
+        rcols = [r["name"] for r in conn.execute("PRAGMA table_info(audit_repos)")]
+        if "semgrep_rules" not in rcols:
+            conn.execute("ALTER TABLE audit_repos ADD COLUMN semgrep_rules TEXT")
+        if "webhook_hook_id" not in rcols:
+            conn.execute("ALTER TABLE audit_repos ADD COLUMN webhook_hook_id INTEGER")
         ccols = [r["name"] for r in conn.execute("PRAGMA table_info(conversations)")]
         if "template_id" not in ccols:
             conn.execute("ALTER TABLE conversations ADD COLUMN template_id INTEGER")
