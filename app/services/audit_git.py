@@ -32,7 +32,9 @@ def backend() -> str:
 
 
 def _host() -> str:
-    return get_app_setting("code_exec_host") or "root@192.168.3.137"
+    host = get_app_setting("code_exec_host") or get_settings().code_exec_host
+    from ..security import validate_ssh_host
+    return validate_ssh_host(host)
 
 
 def repo_dir(repo_id: int) -> str:
@@ -150,7 +152,9 @@ async def changed_files(repo: dict, old_sha: str | None, new_sha: str) -> list[s
 
 async def read_snippet(repo: dict, path: str, start: int, end: int) -> str:
     """Read lines start..end of a file at the checked-out commit."""
-    end = min(end, start + 80)
+    path = _safe_rel(path)
+    end = min(int(end), int(start) + 80)
+    start = max(1, int(start))
     if backend() == "docker":
         cmd = (
             f"cd {shlex.quote(repo_dir(repo['id']))} && "
@@ -158,8 +162,8 @@ async def read_snippet(repo: dict, path: str, start: int, end: int) -> str:
         )
         code, out = await _ssh(_host(), cmd, timeout=30)
     else:
-        p = Path(repo_dir(repo["id"])) / path
         try:
+            p = _local_target(repo, path)
             lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
             out = "\n".join(lines[start - 1:end])
             code = 0
@@ -172,14 +176,43 @@ MAX_FILE_BYTES = 200_000
 
 
 def _safe_rel(path: str) -> str:
-    """Normalize a repo-relative path; reject traversal/abs paths."""
-    path = str(path)[:500].lstrip("/")
+    """Normalize a repo-relative path; reject traversal/abs/symlink-prone names."""
+    path = str(path)[:500]
+    if "\x00" in path or "\n" in path or "\r" in path:
+        raise ValueError("invalid path")
+    path = path.replace("\\", "/")
     if path.startswith("/src/"):
         path = path[5:]
-    parts = path.split("/")
-    if not path or ".." in parts or path.startswith(".git/"):
+    path = path.lstrip("/")
+    parts = [p for p in path.split("/") if p not in ("", ".")]
+    if not parts or ".." in parts or ".git" in parts:
         raise ValueError("invalid path")
-    return path
+    return "/".join(parts)
+
+
+def _local_target(repo: dict, path: str) -> Path:
+    """Resolve a working-tree path and ensure it cannot escape via symlink."""
+    base = Path(repo_dir(repo["id"])).resolve()
+    target = (base / path).resolve()
+    try:
+        target.relative_to(base)
+    except ValueError as exc:
+        raise ValueError("path escapes repository") from exc
+    return target
+
+
+def _remote_guard(d: str, path: str, body: str) -> str:
+    """Wrap a remote repo command with a canonical-path containment check."""
+    qbase = shlex.quote(d)
+    qpath = shlex.quote(path)
+    return (
+        f"cd {qbase} 2>/dev/null || exit 1; "
+        f"base=$(realpath -m .) || exit 1; "
+        f"target=$(realpath -m {qpath}) || exit 1; "
+        f"case \"$target\" in \"$base\"|\"$base\"/*) ;; "
+        f"*) echo 'path escapes repository' >&2; exit 1;; esac; "
+        f"{body}"
+    )
 
 
 async def read_file(repo: dict, path: str) -> str:
@@ -187,14 +220,17 @@ async def read_file(repo: dict, path: str) -> str:
     path = _safe_rel(path)
     d = repo_dir(repo["id"])
     if backend() == "docker":
-        cmd = (
-            f"cd {shlex.quote(d)} && head -c {MAX_FILE_BYTES} {shlex.quote(path)} 2>/dev/null"
+        cmd = _remote_guard(
+            d, path,
+            f"head -c {MAX_FILE_BYTES} {shlex.quote(path)} 2>/dev/null",
         )
         code, out = await _ssh(_host(), cmd, timeout=30)
         return out if code == 0 else "(file not found)"
     try:
-        return (Path(d) / path).read_text(
+        return _local_target(repo, path).read_text(
             encoding="utf-8", errors="replace")[:MAX_FILE_BYTES]
+    except ValueError as exc:
+        return f"(unreadable: {exc})"
     except Exception as exc:  # noqa: BLE001
         return f"(unreadable: {exc})"
 
@@ -208,17 +244,21 @@ async def write_file(repo: dict, path: str, content: str) -> None:
         raise ValueError("content too large")
     b64 = base64.b64encode(content.encode("utf-8")).decode()
     d = repo_dir(repo["id"])
+    parent = str(Path(path).parent)
     if backend() == "docker":
-        cmd = (
-            f"cd {shlex.quote(d)} && mkdir -p {shlex.quote(str(Path(path).parent))} "
-            f"&& echo {b64} | base64 -d > {shlex.quote(path)}"
+        body = (
+            f"mkdir -p {shlex.quote(parent)} && "
+            f"echo {b64} | base64 -d > {shlex.quote(path)}"
         )
+        cmd = _remote_guard(d, path, body)
         code, out = await _ssh(_host(), cmd, timeout=30)
         if code != 0:
             raise RuntimeError(f"write failed: {_scrub(out, repo).strip()[:200]}")
     else:
-        p = Path(d) / path
+        p = _local_target(repo, path)
         p.parent.mkdir(parents=True, exist_ok=True)
+        # Re-check after mkdir in case a parent was a dangling symlink.
+        _local_target(repo, path)
         p.write_text(content, encoding="utf-8")
 
 

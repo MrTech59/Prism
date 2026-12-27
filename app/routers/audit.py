@@ -11,9 +11,10 @@ from pydantic import BaseModel, Field
 from ..auth import current_user, require_admin, require_auth
 from ..services import audit_fix, audit_store, auditor
 
-# Read endpoints are open to any signed-in user; every mutating route
-# additionally requires admin (enforced per-endpoint below).
-router = APIRouter(prefix="/audit", tags=["audit"], dependencies=[Depends(require_auth)])
+# Audit repositories/findings/jobs are global security data: every audit
+# route is admin-only. The GitHub webhook stays unauthenticated by design
+# (HMAC signature is its authentication).
+router = APIRouter(prefix="/audit", tags=["audit"], dependencies=[Depends(require_admin)])
 webhook_router = APIRouter(prefix="/audit", tags=["audit"])
 
 
@@ -227,6 +228,7 @@ def findings(repo_id: int | None = None, severity: str | None = None,
              limit: int = 200):
     if severity and severity not in audit_store.SEVERITIES:
         raise HTTPException(status_code=400, detail="invalid severity")
+    limit = max(1, min(limit, 1000))
     return {"findings": audit_store.list_findings(
         repo_id=repo_id, severity=severity, status=status,
         validation=validation, min_confidence=min_confidence, q=q, limit=limit)}
@@ -325,6 +327,7 @@ async def fix_batch(repo_id: int, severity: str | None = None,
 
 @router.get("/jobs")
 def jobs(repo_id: int | None = None, limit: int = 50):
+    limit = max(1, min(limit, 500))
     return {"jobs": audit_store.list_jobs(repo_id=repo_id, limit=limit)}
 
 
@@ -352,6 +355,7 @@ def history(repo_id: int, limit: int = 20):
     fixed_findings counts computed against the previous scan."""
     if not audit_store.get_repo(repo_id):
         raise HTTPException(status_code=404, detail="Repo not found")
+    limit = max(1, min(limit, 500))
     return {"repo_id": repo_id, "jobs": audit_store.list_jobs(repo_id=repo_id, limit=limit)}
 
 

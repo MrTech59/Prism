@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from ..auth import current_user, conversation_scope, require_auth, scope_clause
 from ..config import get_settings
 from ..db import get_db
+from ..security import redact_text
 from ..services import android, auditor, codeexec, coder, documents, mcp_manager, memory, nim, rag, tracking
 from ..settings_store import get_app_setting
 
@@ -36,11 +37,11 @@ IMAGE_MENTION_RE = re.compile(
 class ChatRequest(BaseModel):
     conversation_id: int | None = None
     message: str = Field(default="", max_length=100000)
-    model: str | None = None
-    temperature: float = 0.7
+    model: str | None = Field(default=None, max_length=200)
+    temperature: float = Field(default=0.7, ge=0.0, le=2.0)
     stream: bool = True
-    reasoning_effort: str | None = None  # e.g. "low" | "medium" | "high" for reasoning models
-    attachments: list[int] = []
+    reasoning_effort: str | None = Field(default=None, max_length=20)
+    attachments: list[int] = Field(default_factory=list, max_length=20)
     edit_message_id: int | None = None  # edit a user message in place, truncating later messages
     telegram_notify: bool = True  # ping Telegram when a tool-using reply finishes/fails
     use_rag: bool = True  # inject relevant document chunks into context
@@ -93,14 +94,23 @@ def list_chat_models():
     }
 
 
+def _safe_upload_path(stored_name: str) -> Path | None:
+    upload_dir = Path(get_settings().upload_dir).resolve()
+    try:
+        path = (upload_dir / stored_name).resolve()
+        path.relative_to(upload_dir)
+    except (ValueError, OSError):
+        return None
+    return path
+
+
 def _attachment_parts(attachment_rows: list) -> list[dict]:
     parts = []
-    upload_dir = Path(get_settings().upload_dir)
     for row in attachment_rows:
         if row["att_mime"] not in IMAGE_MIMES:
             continue
-        path = upload_dir / row["att_stored"]
-        if not path.exists():
+        path = _safe_upload_path(row["att_stored"])
+        if path is None or not path.exists():
             continue
         b64 = base64.b64encode(path.read_bytes()).decode()
         parts.append({
@@ -112,10 +122,9 @@ def _attachment_parts(attachment_rows: list) -> list[dict]:
 
 def _document_texts(attachment_rows: list) -> str:
     sections = []
-    upload_dir = Path(get_settings().upload_dir)
     for row in attachment_rows:
-        path = upload_dir / row["att_stored"]
-        if not path.exists():
+        path = _safe_upload_path(row["att_stored"])
+        if path is None or not path.exists():
             continue
         text = documents.extract_text(
             path.read_bytes(), row["att_mime"], row["att_filename"]
@@ -123,6 +132,17 @@ def _document_texts(attachment_rows: list) -> str:
         if text:
             sections.append(f"--- Attachment: {row['att_filename']} ---\n{text}")
     return "\n\n".join(sections)
+
+
+def _require_conv_owner(conversation_id: int, user: dict) -> None:
+    if user.get("role") == "admin":
+        return
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT user_id FROM conversations WHERE id = ?", (conversation_id,)
+        ).fetchone()
+    if not row or row["user_id"] != user.get("id"):
+        raise HTTPException(status_code=403, detail="Only the owner can modify this chat")
 
 
 def _get_history(conversation_id: int, include_images: bool = True) -> list[dict]:
@@ -186,19 +206,23 @@ def _save_message(conversation_id: int, role: str, content: str, model: str | No
     return msg_id
 
 
-def _link_attachments(message_id: int, attachment_ids: list[int]) -> None:
+def _link_attachments(message_id: int, attachment_ids: list[int], user: dict | None = None) -> None:
     if not attachment_ids:
         return
+    uid = _uid(user) if user is not None else None
     with get_db() as conn:
         for att_id in attachment_ids:
-            exists = conn.execute(
-                "SELECT 1 FROM attachments WHERE id = ?", (att_id,)
+            row = conn.execute(
+                "SELECT user_id FROM attachments WHERE id = ?", (att_id,)
             ).fetchone()
-            if exists:
-                conn.execute(
-                    "INSERT OR IGNORE INTO message_attachments (message_id, attachment_id) VALUES (?, ?)",
-                    (message_id, att_id),
-                )
+            if row is None:
+                continue
+            if user is not None and user.get("role") != "admin" and row["user_id"] != uid:
+                raise HTTPException(status_code=404, detail="Attachment not found")
+            conn.execute(
+                "INSERT OR IGNORE INTO message_attachments (message_id, attachment_id) VALUES (?, ?)",
+                (message_id, att_id),
+            )
 
 
 def _attachments_have_images(attachment_ids: list[int]) -> bool:
@@ -216,6 +240,8 @@ def _attachments_have_images(attachment_ids: list[int]) -> bool:
 def _validate_attachments(attachment_ids: list[int], user: dict) -> None:
     if not attachment_ids:
         return
+    if len(attachment_ids) > 20:
+        raise HTTPException(status_code=400, detail="Too many attachments")
     uid = _uid(user)
     with get_db() as conn:
         rows = conn.execute(
@@ -249,17 +275,18 @@ async def _stream_reply(request: ChatRequest, conversation_id: int, user: dict):
         candidates = [model] + ([alt] if alt and alt != model else [])
 
     # MCP tools are offered on text requests only — the vision model
-    # path doesn't support tool calling.
+    # path doesn't support tool calling. Per-user permissions are enforced
+    # here and again at call time.
     mcp_tools: list[dict] = []
     if not include_images:
         try:
-            mcp_tools = await mcp_manager.openai_tools()
+            mcp_tools = await mcp_manager.openai_tools(user)
         except Exception as exc:  # noqa: BLE001
-            log.warning("Failed to load MCP tools: %s", exc)
+            log.warning("Failed to load MCP tools: %s", redact_text(str(exc)))
         mcp_tools = mcp_tools + memory.TOOL_DEFS + tracking.TOOL_DEFS
-        if get_app_setting("audit_enabled") != "0":
+        if user.get("role") == "admin" and get_app_setting("audit_enabled") != "0":
             mcp_tools = mcp_tools + auditor.TOOL_DEFS
-        if get_app_setting("coding_mode") == "1":
+        if codeexec.tools_available_for(user):
             mcp_tools = mcp_tools + codeexec.TOOL_DEFS
         if user.get("role") == "admin" and get_app_setting("coder_enabled") != "0":
             mcp_tools = mcp_tools + coder.TOOL_DEFS
@@ -338,18 +365,37 @@ async def _stream_reply(request: ChatRequest, conversation_id: int, user: dict):
                     if name.startswith("memory__"):
                         result = memory.handle_tool(name, arguments, _uid(user))
                     elif name == "run_code":
-                        result = {"ok": True, "content": await codeexec.run_code(str(arguments.get("code", "")))}
+                        try:
+                            out = await codeexec.run_code(str(arguments.get("code", "")), user=user)
+                            if out.startswith("Permission denied:"):
+                                result = {"ok": False, "content": "", "error": out}
+                            else:
+                                result = {"ok": True, "content": out}
+                        except Exception as exc:  # noqa: BLE001
+                            result = {"ok": False, "content": "", "error": "Code execution failed"}
+                            log.warning("run_code failed: %s", redact_text(str(exc)))
                     elif name == "run_shell":
-                        result = {"ok": True, "content": await codeexec.run_shell(str(arguments.get("command", "")), str(arguments.get("description", "")))}
+                        try:
+                            out = await codeexec.run_shell(
+                                str(arguments.get("command", "")),
+                                str(arguments.get("description", "")), user=user)
+                            if out.startswith("Permission denied:"):
+                                result = {"ok": False, "content": "", "error": out}
+                            else:
+                                result = {"ok": True, "content": out}
+                        except Exception as exc:  # noqa: BLE001
+                            result = {"ok": False, "content": "", "error": "Shell execution failed"}
+                            log.warning("run_shell failed: %s", redact_text(str(exc)))
                     elif name == "delegate_to_coder":
-                        if user.get("role") != "admin":
-                            result = {"ok": False, "content": "", "error": "delegate_to_coder requires an admin account"}
+                        if user.get("role") != "admin" or get_app_setting("coder_enabled") == "0":
+                            result = {"ok": False, "content": "", "error": "delegate_to_coder requires an admin account and coder_enabled"}
                         else:
                             progress: asyncio.Queue = asyncio.Queue()
                             agent_task = asyncio.create_task(coder.delegate(
                                 str(arguments.get("task", "")),
                                 str(arguments.get("directory") or "default"),
                                 on_progress=progress.put_nowait,
+                                user=user,
                             ))
                             yield f"data: {json.dumps({'reasoning': '⚙ Coding agent started — streaming progress below.'})}\n\n"
                             while not agent_task.done():
@@ -369,8 +415,10 @@ async def _stream_reply(request: ChatRequest, conversation_id: int, user: dict):
                                 result = {"ok": True, "content": content}
                             except ValueError as exc:
                                 result = {"ok": False, "content": "", "error": str(exc)}
-                    elif name.startswith("android_") and user.get("role") != "admin":
-                        result = {"ok": False, "content": "", "error": "android tools require an admin account"}
+                    elif name.startswith("android_") and (
+                            user.get("role") != "admin"
+                            or get_app_setting("android_enabled") == "0"):
+                        result = {"ok": False, "content": "", "error": "android tools require an admin account and android_enabled"}
                     elif name == "android_status":
                         result = {"ok": True, "content": await android.status()}
                     elif name == "android_shell":
@@ -399,9 +447,12 @@ async def _stream_reply(request: ChatRequest, conversation_id: int, user: dict):
                         content = await tracking.track_package(str(arguments.get("number", "")))
                         result = {"ok": True, "content": content}
                     elif name.startswith("audit_"):
-                        result = await auditor.handle_tool(name, arguments)
+                        if user.get("role") != "admin" or get_app_setting("audit_enabled") == "0":
+                            result = {"ok": False, "content": "", "error": "audit tools require an admin account and audit_enabled"}
+                        else:
+                            result = await auditor.handle_tool(name, arguments)
                     else:
-                        result = await mcp_manager.call_tool(name, arguments)
+                        result = await mcp_manager.call_tool(name, arguments, user=user)
                     preview = (result.get("content") or result.get("error") or "")[:200]
                     yield f"data: {json.dumps({'tool_result': {'id': tc.get('id'), 'name': name, 'ok': result['ok'], 'preview': preview}})}\n\n"
                     convo.append({
@@ -410,9 +461,10 @@ async def _stream_reply(request: ChatRequest, conversation_id: int, user: dict):
                         "content": result.get("content") or result.get("error") or "",
                     })
             break
-        except Exception as exc:  # noqa: BLE001 - surface upstream errors to the client
+        except Exception as exc:  # noqa: BLE001 - sanitized error, never raw details/secrets
+            log.warning("chat upstream failure: %s", redact_text(str(exc)))
             if emitted or idx == len(candidates) - 1:
-                yield f"data: {json.dumps({'error': repr(exc)})}\n\n"
+                yield f"data: {json.dumps({'error': 'Model request failed — check server logs'})}\n\n"
                 if used_tools and request.telegram_notify:
                     await _notify_telegram(conversation_id, full_response, failed=True)
                 return
@@ -575,6 +627,7 @@ async def chat(request: ChatRequest, user: dict = Depends(current_user)):
             conversation_id = row["conversation_id"]
             if not _conv_exists_for_user(conversation_id, user):
                 raise HTTPException(status_code=404, detail="Conversation not found")
+            _require_conv_owner(conversation_id, user)
             conn.execute(
                 "UPDATE messages SET content = ? WHERE id = ?",
                 (request.message, request.edit_message_id),
@@ -588,11 +641,11 @@ async def chat(request: ChatRequest, user: dict = Depends(current_user)):
                     "DELETE FROM message_attachments WHERE message_id = ?",
                     (request.edit_message_id,),
                 )
-        _link_attachments(request.edit_message_id, request.attachments)
+        _link_attachments(request.edit_message_id, request.attachments, user)
     else:
         conversation_id = _resolve_conversation(request.conversation_id, user)
         msg_id = _save_message(conversation_id, "user", request.message)
-        _link_attachments(msg_id, request.attachments)
+        _link_attachments(msg_id, request.attachments, user)
 
     if request.stream:
         return StreamingResponse(
@@ -604,9 +657,9 @@ async def chat(request: ChatRequest, user: dict = Depends(current_user)):
 
 
 class RegenRequest(BaseModel):
-    model: str | None = None
-    temperature: float = 0.7
-    reasoning_effort: str | None = None
+    model: str | None = Field(default=None, max_length=200)
+    temperature: float = Field(default=0.7, ge=0.0, le=2.0)
+    reasoning_effort: str | None = Field(default=None, max_length=20)
     use_rag: bool = True
 
 
@@ -614,6 +667,7 @@ class RegenRequest(BaseModel):
 async def regenerate(conversation_id: int, request: RegenRequest, user: dict = Depends(current_user)):
     if not _conv_exists_for_user(conversation_id, user):
         raise HTTPException(status_code=404, detail="Conversation not found")
+    _require_conv_owner(conversation_id, user)
     with get_db() as conn:
         row = conn.execute(
             "SELECT id, content FROM messages WHERE conversation_id = ? AND role = 'user' "
@@ -654,6 +708,7 @@ async def regenerate(conversation_id: int, request: RegenRequest, user: dict = D
 def list_messages(conversation_id: int, limit: int = 100, user: dict = Depends(current_user)):
     if not _conv_exists_for_user(conversation_id, user):
         raise HTTPException(status_code=404, detail="Conversation not found")
+    limit = max(1, min(limit, 500))
     with get_db() as conn:
         rows = conn.execute(
             "SELECT id, role, content, model, created_at FROM messages "
@@ -736,10 +791,16 @@ def fork_conversation(conversation_id: int, body: ForkRequest,
             id_map[r["id"]] = c.lastrowid
         for old_mid, new_mid in id_map.items():
             atts = conn.execute(
-                "SELECT attachment_id FROM message_attachments WHERE message_id = ?",
+                "SELECT ma.attachment_id, att.user_id AS owner_id "
+                "FROM message_attachments ma JOIN attachments att ON att.id = ma.attachment_id "
+                "WHERE ma.message_id = ?",
                 (old_mid,),
             ).fetchall()
             for a in atts:
+                # Forking a shared chat must never copy another user's files
+                # into a chat the forker owns (which would expose their bytes).
+                if user.get("role") != "admin" and a["owner_id"] != user.get("id"):
+                    continue
                 conn.execute(
                     "INSERT OR IGNORE INTO message_attachments (message_id, attachment_id) "
                     "VALUES (?, ?)", (new_mid, a["attachment_id"]))

@@ -52,12 +52,16 @@ def list_templates(user: dict = Depends(current_user)):
 
 @router.post("", status_code=201)
 def create_template(body: TemplateIn, user: dict = Depends(current_user)):
+    name = body.name.strip()
+    system_prompt = body.system_prompt.strip()
+    if not name or not system_prompt:
+        raise HTTPException(status_code=400, detail="Name and system prompt are required")
     # admin-created templates are global (visible to everyone); users get private ones
     uid = None if user.get("role") == "admin" else user.get("id")
     with get_db() as conn:
         cur = conn.execute(
             "INSERT INTO prompt_templates (user_id, name, system_prompt) VALUES (?, ?, ?)",
-            (uid, body.name.strip(), body.system_prompt.strip()),
+            (uid, name, system_prompt),
         )
         tid = cur.lastrowid
         row = conn.execute("SELECT * FROM prompt_templates WHERE id = ?", (tid,)).fetchone()

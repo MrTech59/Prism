@@ -1,23 +1,24 @@
 """Token-gated reverse proxy for the Android emulator's noVNC endpoint.
 
-The emulator's websockify/noVNC server lives on the docker host (default
-http://192.168.3.137:6080, override with the android_view_url app
-setting). Prism proxies it under /mcp/agent-view/android/ so the
-agent-view iframe stays same-origin (HTTPS, no mixed content) and so
+The emulator's websockify/noVNC server lives on the docker host (configured
+with the android_view_url app setting or ANDROID_VIEW_URL, defaulting to
+http://127.0.0.1:6080). Prism proxies it under /mcp/agent-view/android/ so
+the agent-view iframe stays same-origin (HTTPS, no mixed content) and so
 access can be gated by a random token that only admin clients receive
 via /mcp/agent-view/android-url.
 """
 
 import secrets
 
+from ..config import get_settings
 from ..settings_store import get_app_setting, set_app_setting
 
-DEFAULT_UPSTREAM = "http://192.168.3.137:6080"
 _TOKEN_KEY = "android_view_token"
 
 
 def upstream_http() -> str:
-    return (get_app_setting("android_view_url") or DEFAULT_UPSTREAM).rstrip("/")
+    configured = get_app_setting("android_view_url") or get_settings().android_view_url
+    return (configured or "http://127.0.0.1:6080").rstrip("/")
 
 
 def upstream_ws() -> str:

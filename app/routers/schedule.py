@@ -53,7 +53,7 @@ def create_schedule(body: ScheduleIn, user: dict = Depends(current_user)):
 
 
 class SchedulePatch(BaseModel):
-    prompt: str | None = None
+    prompt: str | None = Field(default=None, max_length=2000)
     schedule_type: str | None = None
     schedule_value: str | None = None
     enabled: bool | None = None
@@ -75,6 +75,8 @@ def patch_schedule(task_id: int, body: SchedulePatch, user: dict = Depends(curre
         fields["prompt"] = fields["prompt"].strip()
         if not fields["prompt"]:
             raise HTTPException(status_code=400, detail="prompt cannot be empty")
+        if len(fields["prompt"]) > 2000:
+            raise HTTPException(status_code=400, detail="prompt is too long")
     if not scheduler.update_task(task_id, fields, uid):
         raise HTTPException(status_code=404, detail="Task not found")
     return {"ok": True}

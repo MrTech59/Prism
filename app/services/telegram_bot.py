@@ -13,9 +13,14 @@ import logging
 import httpx
 
 from ..config import get_settings
+from ..security import redact_text
 from . import agent_view, headless, scheduler, telegram
 
 log = logging.getLogger(__name__)
+
+
+def _clean(text: str) -> str:
+    return redact_text(str(text), [get_settings().telegram_bot_token])
 
 _offset: int | None = None
 HELP = (
@@ -93,7 +98,7 @@ async def _poll_loop() -> None:
             result = r.json().get("result") or []
             _offset = (result[-1]["update_id"] + 1) if result else 0
     except Exception as exc:  # noqa: BLE001
-        log.warning("telegram bot init failed: %r", exc)
+        log.warning("telegram bot init failed: %s", _clean(repr(exc)))
         _offset = 0
     log.info("telegram bot polling started (chat %s)", s.telegram_chat_id)
     while True:
@@ -105,7 +110,7 @@ async def _poll_loop() -> None:
                 r = await client.get(f"{base}/getUpdates", params=params)
             data = r.json()
             if not data.get("ok"):
-                log.warning("getUpdates not ok: %s", str(data)[:200])
+                log.warning("getUpdates not ok: %s", _clean(str(data)[:200]))
                 await asyncio.sleep(5)
                 continue
             for upd in data.get("result") or []:
@@ -120,7 +125,7 @@ async def _poll_loop() -> None:
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001
-            log.warning("telegram poll error: %r", exc)
+            log.warning("telegram poll error: %s", _clean(repr(exc)))
             await asyncio.sleep(5)
 
 

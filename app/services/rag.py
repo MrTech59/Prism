@@ -240,13 +240,28 @@ async def context_block(query: str, user: dict, use_rag: bool = True) -> str | N
         return None
 
 
-def index_status() -> dict:
+def index_status(user: dict | None = None) -> dict:
+    """Index totals; scoped to the caller's own documents for non-admins."""
     with get_db() as conn:
-        chunks = conn.execute("SELECT COUNT(*) c FROM doc_chunks").fetchone()["c"]
-        docs = conn.execute("SELECT COUNT(DISTINCT attachment_id) c FROM doc_chunks").fetchone()["c"]
-        total_docs = conn.execute(
-            "SELECT COUNT(*) c FROM attachments WHERE mime NOT LIKE 'image/%'"
-        ).fetchone()["c"]
+        if user and user.get("role") != "admin":
+            uid = user.get("id")
+            chunks = conn.execute(
+                "SELECT COUNT(*) c FROM doc_chunks WHERE user_id = ?", (uid,)
+            ).fetchone()["c"]
+            docs = conn.execute(
+                "SELECT COUNT(DISTINCT attachment_id) c FROM doc_chunks WHERE user_id = ?",
+                (uid,),
+            ).fetchone()["c"]
+            total_docs = conn.execute(
+                "SELECT COUNT(*) c FROM attachments WHERE mime NOT LIKE 'image/%' AND user_id = ?",
+                (uid,),
+            ).fetchone()["c"]
+        else:
+            chunks = conn.execute("SELECT COUNT(*) c FROM doc_chunks").fetchone()["c"]
+            docs = conn.execute("SELECT COUNT(DISTINCT attachment_id) c FROM doc_chunks").fetchone()["c"]
+            total_docs = conn.execute(
+                "SELECT COUNT(*) c FROM attachments WHERE mime NOT LIKE 'image/%'"
+            ).fetchone()["c"]
     return {"chunks": chunks, "indexed_docs": docs, "total_docs": total_docs}
 
 

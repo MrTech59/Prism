@@ -22,9 +22,11 @@ import urllib.request
 
 import websockets
 
+from ..config import get_settings
+from ..settings_store import get_app_setting
+
 log = logging.getLogger(__name__)
 
-CDP_BASE = "http://192.168.3.137:9222"
 CAPTURE_TIMEOUT = 10.0
 INPUT_TIMEOUT = 8.0
 URL_HINT_TTL = 10.0
@@ -90,8 +92,14 @@ _KEY_CODES = {
 }
 
 
+def _cdp_base() -> str:
+    """CDP endpoint for the browser agent (configured per deployment)."""
+    return (get_app_setting("agent_view_cdp_url") or get_settings().agent_view_cdp_url
+            or "http://127.0.0.1:9222").rstrip("/")
+
+
 def _targets() -> list[dict]:
-    with urllib.request.urlopen(f"{CDP_BASE}/json/list", timeout=5) as resp:
+    with urllib.request.urlopen(f"{_cdp_base()}/json/list", timeout=5) as resp:
         return json.loads(resp.read())
 
 
@@ -103,7 +111,8 @@ async def _agent_page_url(force: bool = False) -> str | None:
         return hint
     try:
         from . import mcp_manager
-        res = await mcp_manager.call_tool("picoclaw__browser_current", {})
+        from ..auth import LEGACY_ADMIN
+        res = await mcp_manager.call_tool("picoclaw__browser_current", {}, user=LEGACY_ADMIN)
         for line in (res.get("content") or "").splitlines():
             if line.startswith("URL:"):
                 hint = line[4:].strip()
