@@ -578,6 +578,16 @@
         <span>Audit tools for the chat agent</span>
       </label>
     </div>
+    <div class="set-section" style="margin-top:16px">
+      <div class="set-label">Browser tools</div>
+      <div class="set-hint" id="bmcp-status">Checking…</div>
+      <div class="set-row" style="gap:8px;align-items:center;margin-top:8px">
+        <button class="set-btn" id="bmcp-install">Install bundled browser</button>
+        <span id="bmcp-msg" class="set-hint"></span>
+      </div>
+      <div class="set-hint" style="margin-top:4px">Installs Playwright + Chromium and a local MCP server with the browser_* tools — no external browser service or OAuth needed. ~200MB download, run from the installer or here.</div>
+      <pre id="bmcp-log" class="set-hint" style="display:none;max-height:140px;overflow:auto;background:#1a1a1a;padding:8px;border-radius:6px;white-space:pre-wrap"></pre>
+    </div>
     </div>
     <div id="edit-actions">
       <button id="settings-save-all" style="background:#2a4a3a;color:#d8f0e4">Save all</button>
@@ -2145,10 +2155,48 @@ async function loadSettingsPanel() {
     loadMcpPanel();
     loadSchedulePanel();
     loadMemoryPanel();
+    loadBmcpStatus();
   } catch (e) {
     $('key-status').textContent = `Settings error: ${e.message}`;
   }
 }
+
+// ---------- Bundled browser MCP ----------
+let bmcpPoll = null;
+async function loadBmcpStatus() {
+  try {
+    const s = await (await api('/settings/browser-mcp')).json();
+    const parts = [];
+    parts.push(s.running ? '✅ running' : (s.installed ? 'installed, not running' : 'not installed'));
+    if (s.service_active) parts.push('service active');
+    if (s.registered) parts.push('registered in MCP servers');
+    $('bmcp-status').textContent = parts.join(' · ');
+    $('bmcp-install').disabled = !!s.installing || (s.running && s.registered);
+    $('bmcp-install').textContent = s.installing ? 'Installing…' : 'Install bundled browser';
+    if (s.installing) {
+      $('bmcp-log').style.display = 'block';
+      $('bmcp-log').textContent = (s.log_tail || []).join('\n');
+      $('bmcp-log').scrollTop = $('bmcp-log').scrollHeight;
+      clearTimeout(bmcpPoll);
+      bmcpPoll = setTimeout(loadBmcpStatus, 4000);
+    } else {
+      $('bmcp-log').style.display = 'none';
+      clearTimeout(bmcpPoll);
+    }
+  } catch (e) {
+    $('bmcp-status').textContent = 'Browser MCP status unavailable';
+  }
+}
+$('bmcp-install').onclick = async () => {
+  $('bmcp-msg').textContent = 'Starting install…';
+  try {
+    await api('/settings/browser-mcp/install', { method: 'POST' });
+    $('bmcp-msg').textContent = '';
+    loadBmcpStatus();
+  } catch (e) {
+    $('bmcp-msg').textContent = e.message || 'Install failed to start';
+  }
+};
 
 // ---------- Token usage dashboard ----------
 let usageData = null;

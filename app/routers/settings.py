@@ -10,7 +10,7 @@ from pydantic import BaseModel
 
 from ..auth import require_admin, require_auth
 from ..config import get_settings
-from ..services import nim
+from ..services import browser_install, nim
 from ..settings_store import get_app_setting, set_app_setting
 
 router = APIRouter(prefix="/settings", tags=["settings"], dependencies=[Depends(require_auth)])
@@ -289,3 +289,19 @@ async def trigger_update(admin: dict = Depends(require_admin)):
     _update_running = True
     asyncio.create_task(_do_update())
     return {"ok": True, "started": True, "message": "Update started — the server will restart when done. Watch data/update.log for progress."}
+
+
+@router.get("/browser-mcp")
+async def browser_mcp_status(admin: dict = Depends(require_admin)):
+    return await browser_install.status()
+
+
+@router.post("/browser-mcp/install")
+async def browser_mcp_install(admin: dict = Depends(require_admin)):
+    st = await browser_install.status()
+    if st["installing"]:
+        raise HTTPException(status_code=409, detail="Install already running")
+    if st["running"] and st["registered"]:
+        raise HTTPException(status_code=409, detail="Browser MCP already installed and running")
+    asyncio.create_task(browser_install.install())
+    return {"ok": True, "started": True}
