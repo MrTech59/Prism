@@ -235,7 +235,7 @@ async def android_view_http(token: str, path: str, request: Request):
     if not android_view.valid_token(token):
         raise HTTPException(status_code=404, detail="Not found")
     qs = request.url.query
-    url = f"{android_view.UPSTREAM_HTTP}/{path}" + (f"?{qs}" if qs else "")
+    url = f"{android_view.upstream_http()}/{path}" + (f"?{qs}" if qs else "")
     headers = {k: v for k, v in request.headers.items() if k.lower() not in _HOP_HEADERS}
     async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
         req = client.build_request(request.method, url, headers=headers)
@@ -256,7 +256,7 @@ async def android_view_ws(websocket: WebSocket, token: str, path: str):
         await websocket.close(code=4404)
         return
     await websocket.accept()
-    upstream = f"{android_view.UPSTREAM_WS}/{path}"
+    upstream = f"{android_view.upstream_ws()}/{path}"
     try:
         async with websockets.connect(upstream, max_size=None) as up:
             async def client_to_up():

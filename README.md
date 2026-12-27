@@ -60,6 +60,12 @@ random dashboard password if you skip it), downloads the Piper voice model,
 seeds default settings, and optionally installs a `prism` systemd service.
 It prints your dashboard URL + password at the end.
 
+Optional extras (both default to no, `--yes` skips them): the installer
+can deploy the **Android emulator** container (`docker/prism-android`)
+to a local or SSH-reachable Docker host — enabling the agent-view Android
+tab and `android_*` chat tools — and register a **browser MCP server**
+URL for browser tools (authorize it afterwards in Settings → MCP servers).
+
 **Windows:** `install.ps1` does the same (venv, deps, `.env` prompts, voice
 model, settings seed) — no service install, it prints the uvicorn command.
 

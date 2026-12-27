@@ -205,6 +205,82 @@ else
   say "Or reinstall with --service for a systemd unit"
 fi
 
+# ---------- optional extras ----------
+# Android emulator (agent-view pane + android_* chat tools) and browser
+# tools (MCP). Both default to no; --yes skips the prompts entirely.
+ANDROID_VIEW_URL=""
+BROWSER_MCP_URL=""
+CODE_EXEC_HOST_SET=""
+
+if [ "$UPDATE_ONLY" != 1 ]; then
+  ask ANDROID_SETUP "Set up the Android emulator (agent view + tools)? [y/N]" "n"
+  if [ "$ANDROID_SETUP" = "y" ] || [ "$ANDROID_SETUP" = "Y" ]; then
+    ask DOCKER_HOST "Docker host for the emulator — 'local' or user@host (SSH)" "local"
+    ask ANDROID_URL "noVNC URL Prism should proxy (e.g. http://192.168.3.137:6080)" ""
+    KVM_FLAG=""
+    if [ "$DOCKER_HOST" = "local" ]; then
+      command -v docker >/dev/null || die "docker not found — install docker or choose a remote host"
+      [ -c /dev/kvm ] && KVM_FLAG="--device /dev/kvm"
+      say "Building prism-android image (this takes a while)"
+      docker build -t prism-android docker/prism-android
+      docker rm -f prism-android 2>/dev/null || true
+      docker run -d --name prism-android --restart unless-stopped \
+        $KVM_FLAG --memory 4g -p 6080:6080 prism-android
+      [ -z "$ANDROID_URL" ] && ANDROID_URL="http://localhost:6080"
+      CODE_EXEC_HOST_SET="local"
+    else
+      command -v ssh >/dev/null || die "ssh not found — cannot reach $DOCKER_HOST"
+      say "Copying emulator build context to $DOCKER_HOST"
+      tar -czf - -C "$SRC_DIR" docker/prism-android \
+        | ssh "$DOCKER_HOST" 'mkdir -p /opt/prism-android-src && tar -xzf - -C /opt/prism-android-src'
+      say "Building prism-android image on $DOCKER_HOST"
+      ssh "$DOCKER_HOST" 'cd /opt/prism-android-src && docker build -q -t prism-android docker/prism-android'
+      ssh "$DOCKER_HOST" 'test -c /dev/kvm' && KVM_FLAG="--device /dev/kvm"
+      ssh "$DOCKER_HOST" "docker rm -f prism-android 2>/dev/null; docker run -d --name prism-android --restart unless-stopped $KVM_FLAG --memory 4g -p 6080:6080 prism-android"
+      if [ -z "$ANDROID_URL" ]; then
+        ANDROID_HOST_IP="$(ssh "$DOCKER_HOST" 'hostname -I 2>/dev/null | awk "{print \$1}"' || true)"
+        ANDROID_URL="http://${ANDROID_HOST_IP:-$DOCKER_HOST}:6080"
+      fi
+      CODE_EXEC_HOST_SET="$DOCKER_HOST"
+    fi
+    ANDROID_VIEW_URL="$ANDROID_URL"
+    say "Emulator deployed — first boot takes a few minutes"
+    say "noVNC will be at $ANDROID_URL/vnc.html"
+  fi
+
+  ask BROWSER_SETUP "Configure browser tools (MCP server)? [y/N]" "n"
+  if [ "$BROWSER_SETUP" = "y" ] || [ "$BROWSER_SETUP" = "Y" ]; then
+    ask BROWSER_MCP_URL "Browser MCP server URL (e.g. https://xxx.ngrok-free.dev/mcp)" ""
+    [ -n "$BROWSER_MCP_URL" ] || warn "No URL given — skipping browser tools"
+  fi
+fi
+
+# ---------- seed optional-extra settings ----------
+if [ -n "$ANDROID_VIEW_URL" ] || [ -n "$BROWSER_MCP_URL" ] || [ -n "$CODE_EXEC_HOST_SET" ]; then
+  say "Saving optional-extra settings"
+  ANDROID_VIEW_URL="$ANDROID_VIEW_URL" BROWSER_MCP_URL="$BROWSER_MCP_URL" \
+  CODE_EXEC_HOST_SET="$CODE_EXEC_HOST_SET" venv/bin/python - <<'PY' || warn "extras seed failed (non-fatal)"
+import os
+from app.db import init_db
+from app.settings_store import get_app_setting, set_app_setting
+from app.services import mcp_manager
+init_db()
+if os.environ.get("ANDROID_VIEW_URL"):
+    set_app_setting("android_view_url", os.environ["ANDROID_VIEW_URL"])
+    host = os.environ.get("CODE_EXEC_HOST_SET", "")
+    if host and host != "local" and not get_app_setting("code_exec_host"):
+        set_app_setting("code_exec_host", host)
+    elif host == "local" and not get_app_setting("code_exec_host"):
+        set_app_setting("code_exec_host", "localhost")
+if os.environ.get("BROWSER_MCP_URL"):
+    mcp_manager.upsert_server({
+        "name": "browser", "transport": "http", "enabled": True,
+        "url": os.environ["BROWSER_MCP_URL"],
+    })
+    print("browser MCP registered — authorize it in Settings → MCP servers")
+PY
+fi
+
 # ---------- summary ----------
 TOKEN_VAL="$(grep '^API_TOKEN=' "$ENV_FILE" | cut -d= -f2-)"
 PORT_VAL="$(grep '^PORT=' "$ENV_FILE" | cut -d= -f2-)"
@@ -223,3 +299,5 @@ cat <<EOF
              or see terminal output if running manually
 ============================================================
 EOF
+[ -n "$ANDROID_VIEW_URL" ] && echo " Emulator   : $ANDROID_VIEW_URL/vnc.html (agent-view Android tab)"
+[ -n "$BROWSER_MCP_URL" ] && echo " Browser    : MCP registered — authorize in Settings → MCP servers"
