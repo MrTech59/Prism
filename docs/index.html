@@ -5,7 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Prism — Self-hosted AI chat, agents &amp; tools</title>
 <meta name="description" content="Prism is a self-hosted ChatGPT-style server: streaming chat, vision, voice, MCP agent tools, an Android app, and live agent view — on your own hardware.">
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=2">
+<style>
+/* inlined so a stale cached styles.css can't break the lightbox */
+#lightbox{position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.92);display:flex;align-items:center;justify-content:center;cursor:zoom-out;padding:24px}
+#lightbox.hidden{display:none}
+#lightbox img{max-width:100%;max-height:100%;border-radius:8px;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+</style>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔮</text></svg>">
 </head>
 <body>
