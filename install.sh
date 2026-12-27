@@ -210,6 +210,7 @@ fi
 # tools (MCP). Both default to no; --yes skips the prompts entirely.
 ANDROID_VIEW_URL=""
 BROWSER_MCP_URL=""
+BROWSER_MCP_TOKEN=""
 CODE_EXEC_HOST_SET=""
 
 if [ "$UPDATE_ONLY" != 1 ]; then
@@ -248,10 +249,58 @@ if [ "$UPDATE_ONLY" != 1 ]; then
     say "noVNC will be at $ANDROID_URL/vnc.html"
   fi
 
-  ask BROWSER_SETUP "Configure browser tools (MCP server)? [y/N]" "n"
+  ask BROWSER_SETUP "Set up browser tools? [y/N]" "n"
   if [ "$BROWSER_SETUP" = "y" ] || [ "$BROWSER_SETUP" = "Y" ]; then
-    ask BROWSER_MCP_URL "Browser MCP server URL (e.g. https://xxx.ngrok-free.dev/mcp)" ""
-    [ -n "$BROWSER_MCP_URL" ] || warn "No URL given — skipping browser tools"
+    ask BROWSER_MODE "Browser backend — 'bundled' (local Chromium, no external deps) or 'url' (existing MCP server)" "bundled"
+    if [ "$BROWSER_MODE" = "url" ]; then
+      ask BROWSER_MCP_URL "Browser MCP server URL (e.g. https://xxx.ngrok-free.dev/mcp)" ""
+      [ -n "$BROWSER_MCP_URL" ] || warn "No URL given — skipping browser tools"
+      BROWSER_MCP_TOKEN=""
+    else
+      # ---- bundled prism-browser MCP ----
+      say "Installing Playwright + Chromium for the bundled browser"
+      venv/bin/pip install -q playwright
+      if [ "$(id -u)" = "0" ]; then
+        venv/bin/playwright install --with-deps -q chromium || venv/bin/playwright install -q chromium
+      else
+        venv/bin/playwright install -q chromium
+      fi
+      BROWSER_MCP_TOKEN="$(head -c 24 /dev/urandom | base64 | tr -dc 'a-zA-Z0-9' | head -c 32)"
+      ask CDP_URL "CDP endpoint for an existing browser (blank = bundled Chromium)" ""
+      BROWSER_MCP_PORT="8812"
+      BROWSER_MCP_URL="http://127.0.0.1:$BROWSER_MCP_PORT/mcp"
+      if [ "$(id -u)" = "0" ]; then
+        # service env file — readable only by root
+        cat > /etc/prism-browser.env <<EOF
+MCP_HOST=127.0.0.1
+MCP_PORT=$BROWSER_MCP_PORT
+BROWSER_MCP_TOKEN=$BROWSER_MCP_TOKEN
+CLOAK_CDP_URL=$CDP_URL
+BROWSER_HEADLESS=true
+EOF
+        chmod 600 /etc/prism-browser.env
+        say "Installing prism-browser systemd service"
+        sed -e "s|WorkingDirectory=/opt/ai-server|WorkingDirectory=$SRC_DIR|" \
+            -e "s|/opt/ai-server/venv|$SRC_DIR/venv|" \
+            -e "s|/opt/ai-server/browser_mcp/server.py|$SRC_DIR/browser_mcp/server.py|" \
+            systemd/prism-browser.service > /etc/systemd/system/prism-browser.service
+        systemctl daemon-reload
+        systemctl enable --now prism-browser.service
+        say "prism-browser service started on 127.0.0.1:$BROWSER_MCP_PORT"
+      else
+        # server also reads browser_mcp/.env next to itself
+        cat > "$SRC_DIR/browser_mcp/.env" <<EOF
+MCP_HOST=127.0.0.1
+MCP_PORT=$BROWSER_MCP_PORT
+BROWSER_MCP_TOKEN=$BROWSER_MCP_TOKEN
+CLOAK_CDP_URL=$CDP_URL
+BROWSER_HEADLESS=true
+EOF
+        chmod 600 "$SRC_DIR/browser_mcp/.env"
+        warn "Not root — start the browser MCP manually:"
+        warn "  cd $SRC_DIR && venv/bin/python browser_mcp/server.py"
+      fi
+    fi
   fi
 fi
 
@@ -259,7 +308,8 @@ fi
 if [ -n "$ANDROID_VIEW_URL" ] || [ -n "$BROWSER_MCP_URL" ] || [ -n "$CODE_EXEC_HOST_SET" ]; then
   say "Saving optional-extra settings"
   ANDROID_VIEW_URL="$ANDROID_VIEW_URL" BROWSER_MCP_URL="$BROWSER_MCP_URL" \
-  CODE_EXEC_HOST_SET="$CODE_EXEC_HOST_SET" venv/bin/python - <<'PY' || warn "extras seed failed (non-fatal)"
+  BROWSER_MCP_TOKEN="$BROWSER_MCP_TOKEN" CODE_EXEC_HOST_SET="$CODE_EXEC_HOST_SET" \
+  venv/bin/python - <<'PY' || warn "extras seed failed (non-fatal)"
 import os
 from app.db import init_db
 from app.settings_store import get_app_setting, set_app_setting
@@ -273,11 +323,18 @@ if os.environ.get("ANDROID_VIEW_URL"):
     elif host == "local" and not get_app_setting("code_exec_host"):
         set_app_setting("code_exec_host", "localhost")
 if os.environ.get("BROWSER_MCP_URL"):
-    mcp_manager.upsert_server({
+    entry = {
         "name": "browser", "transport": "http", "enabled": True,
         "url": os.environ["BROWSER_MCP_URL"],
-    })
-    print("browser MCP registered — authorize it in Settings → MCP servers")
+    }
+    token = os.environ.get("BROWSER_MCP_TOKEN", "")
+    if token:
+        entry["headers"] = {"Authorization": f"Bearer {token}"}
+    mcp_manager.upsert_server(entry)
+    if token:
+        print("bundled browser MCP registered (token auth, no OAuth needed)")
+    else:
+        print("browser MCP registered — authorize it in Settings → MCP servers")
 PY
 fi
 

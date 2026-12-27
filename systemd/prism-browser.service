@@ -1,0 +1,15 @@
+[Unit]
+Description=Prism browser MCP (bundled browser_* tools)
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/ai-server
+EnvironmentFile=/etc/prism-browser.env
+ExecStart=/opt/ai-server/venv/bin/python /opt/ai-server/browser_mcp/server.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
