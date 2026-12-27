@@ -221,10 +221,10 @@ async def install() -> None:
             _log("pip install playwright failed — aborting")
             return
         # --with-deps needs root+apt; fall back to plain install
-        rc = await _run([playwright, "install", "--with-deps", "-q", "chromium"])
+        rc = await _run([playwright, "install", "--with-deps", "chromium"])
         if rc != 0:
             _log("playwright install --with-deps failed, retrying without deps")
-            if await _run([playwright, "install", "-q", "chromium"]) != 0:
+            if await _run([playwright, "install", "chromium"]) != 0:
                 _log("chromium install failed — aborting")
                 return
         token = secrets.token_urlsafe(24)

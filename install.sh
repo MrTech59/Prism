@@ -261,9 +261,9 @@ if [ "$UPDATE_ONLY" != 1 ]; then
       say "Installing Playwright + Chromium for the bundled browser"
       venv/bin/pip install -q playwright
       if [ "$(id -u)" = "0" ]; then
-        venv/bin/playwright install --with-deps -q chromium || venv/bin/playwright install -q chromium
+        venv/bin/playwright install --with-deps chromium || venv/bin/playwright install chromium
       else
-        venv/bin/playwright install -q chromium
+        venv/bin/playwright install chromium
       fi
       BROWSER_MCP_TOKEN="$(head -c 24 /dev/urandom | base64 | tr -dc 'a-zA-Z0-9' | head -c 32)"
       ask CDP_URL "CDP endpoint for an existing browser (blank = bundled Chromium)" ""
