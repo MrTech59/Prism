@@ -61,19 +61,88 @@ def _venv_bin(name: str) -> str:
     return str(VENV / exe / name)
 
 
-def _write_env(token: str) -> None:
+def _read_env() -> dict[str, str]:
+    env: dict[str, str] = {}
+    try:
+        for line in ENV_FILE.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, _, v = line.partition("=")
+                env[k.strip()] = v.strip()
+    except OSError:
+        pass
+    return env
+
+
+def _write_env(env: dict[str, str]) -> None:
     ENV_FILE.parent.mkdir(parents=True, exist_ok=True)
     ENV_FILE.write_text(
-        "MCP_HOST=127.0.0.1\n"
-        f"MCP_PORT={BROWSER_PORT}\n"
-        f"BROWSER_MCP_TOKEN={token}\n"
-        "BROWSER_HEADLESS=true\n",
-        encoding="utf-8",
+        "".join(f"{k}={v}\n" for k, v in env.items()), encoding="utf-8",
     )
     try:
         ENV_FILE.chmod(0o600)
     except OSError:
         pass
+
+
+def _lan_ips() -> list[str]:
+    ips: set[str] = set()
+    try:
+        import subprocess
+        out = subprocess.check_output(["hostname", "-I"], text=True, timeout=5)
+        ips.update(out.split())
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        import socket
+        for info in socket.getaddrinfo(socket.gethostname(), None):
+            ip = info[4][0]
+            if "." in ip and not ip.startswith("127."):
+                ips.add(ip)
+    except Exception:  # noqa: BLE001
+        pass
+    return sorted(ips)
+
+
+def is_exposed() -> bool:
+    return _read_env().get("MCP_HOST") == "0.0.0.0"
+
+
+async def set_exposed(enabled: bool) -> dict:
+    """Bind the browser MCP to all interfaces (LAN) or loopback only."""
+    if not ENV_FILE.exists():
+        return {"ok": False, "error": "not installed"}
+    env = _read_env()
+    env["MCP_HOST"] = "0.0.0.0" if enabled else "127.0.0.1"
+    if enabled:
+        hosts = {"127.0.0.1:*", "localhost:*", "[::1]:*"}
+        hosts.update(f"{ip}:*" for ip in _lan_ips())
+        env["MCP_ALLOWED_HOSTS"] = ",".join(sorted(hosts))
+    else:
+        env.pop("MCP_ALLOWED_HOSTS", None)
+    _write_env(env)
+    restarted = False
+    if await _service_active():
+        proc = await asyncio.create_subprocess_exec(
+            "systemctl", "restart", "prism-browser.service",
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+        await proc.wait()
+        restarted = True
+    elif await _health_ok():
+        # running but not via systemd — needs a manual restart
+        return {"ok": True, "exposed": enabled, "restart_required": True}
+    return {"ok": True, "exposed": enabled, "restarted": restarted}
+
+
+def _write_env_token(token: str) -> None:
+    _write_env({
+        "MCP_HOST": "127.0.0.1",
+        "MCP_PORT": str(BROWSER_PORT),
+        "BROWSER_MCP_TOKEN": token,
+        "BROWSER_HEADLESS": "true",
+    })
 
 
 async def _service_active() -> bool:
@@ -102,6 +171,9 @@ async def status() -> dict:
     return {
         "installed": bool(installed and SERVER_PY.exists()),
         "running": running,
+        "exposed": is_exposed(),
+        "port": BROWSER_PORT,
+        "lan_ips": _lan_ips(),
         "service_active": service,
         "registered": registered,
         "url": BROWSER_URL,
@@ -157,7 +229,7 @@ async def install() -> None:
                 return
         token = secrets.token_urlsafe(24)
         set_app_setting("browser_mcp_token", token)
-        _write_env(token)
+        _write_env_token(token)
         _log("wrote browser_mcp/.env")
         mcp_manager.upsert_server({
             "name": "browser",

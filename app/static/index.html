@@ -400,7 +400,7 @@
     <div class="set-tabs">
       <button class="set-tab active" data-page="models">Models</button>
       <button class="set-tab" data-page="voice">Voice</button>
-      <button class="set-tab" data-page="tools">Tools</button>
+      <button class="set-tab" data-page="tools">MCP</button>
       <button class="set-tab" data-page="memory">Memory</button>
       <button class="set-tab" data-page="general">General</button>
       <button class="set-tab" data-page="users">Users</button>
@@ -476,6 +476,20 @@
         <button class="set-btn" id="mcp-save" style="margin-top:6px">Add server</button>
       </div>
       <div id="mcp-status" class="set-hint"></div>
+    </div>
+    <div class="set-section" style="margin-top:16px">
+      <div class="set-label">Bundled browser</div>
+      <div class="set-hint" id="bmcp-status">Checking…</div>
+      <div class="set-row" style="gap:8px;align-items:center;margin-top:8px">
+        <button class="set-btn" id="bmcp-install">Install bundled browser</button>
+        <span id="bmcp-msg" class="set-hint"></span>
+      </div>
+      <label class="set-row" style="margin-top:8px" id="bmcp-expose-row" title="Bind the browser MCP to all interfaces so other devices on the network can connect. Bearer token is still required.">
+        <input type="checkbox" id="bmcp-expose"> Expose on LAN — other devices can connect
+      </label>
+      <div class="set-hint" id="bmcp-lan" style="margin-top:2px"></div>
+      <div class="set-hint" style="margin-top:4px">Installs Playwright + Chromium and a local MCP server with the browser_* tools — no external browser service or OAuth needed. ~200MB download, run from the installer or here.</div>
+      <pre id="bmcp-log" class="set-hint" style="display:none;max-height:140px;overflow:auto;background:#1a1a1a;padding:8px;border-radius:6px;white-space:pre-wrap"></pre>
     </div>
     </div>
     <div class="set-page hidden" id="page-memory">
@@ -577,16 +591,6 @@
         <input type="checkbox" id="audit-enabled">
         <span>Audit tools for the chat agent</span>
       </label>
-    </div>
-    <div class="set-section" style="margin-top:16px">
-      <div class="set-label">Browser tools</div>
-      <div class="set-hint" id="bmcp-status">Checking…</div>
-      <div class="set-row" style="gap:8px;align-items:center;margin-top:8px">
-        <button class="set-btn" id="bmcp-install">Install bundled browser</button>
-        <span id="bmcp-msg" class="set-hint"></span>
-      </div>
-      <div class="set-hint" style="margin-top:4px">Installs Playwright + Chromium and a local MCP server with the browser_* tools — no external browser service or OAuth needed. ~200MB download, run from the installer or here.</div>
-      <pre id="bmcp-log" class="set-hint" style="display:none;max-height:140px;overflow:auto;background:#1a1a1a;padding:8px;border-radius:6px;white-space:pre-wrap"></pre>
     </div>
     </div>
     <div id="edit-actions">
@@ -2173,6 +2177,12 @@ async function loadBmcpStatus() {
     $('bmcp-status').textContent = parts.join(' · ');
     $('bmcp-install').disabled = !!s.installing || (s.running && s.registered);
     $('bmcp-install').textContent = s.installing ? 'Installing…' : 'Install bundled browser';
+    const ex = $('bmcp-expose');
+    ex.checked = !!s.exposed;
+    ex.disabled = !s.running;
+    $('bmcp-expose-row').style.opacity = s.running ? '1' : '0.4';
+    $('bmcp-lan').textContent = s.exposed && s.lan_ips && s.lan_ips.length
+      ? 'Listening on ' + s.lan_ips.join(', ') + ':' + (s.port || 8812) : '';
     if (s.installing) {
       $('bmcp-log').style.display = 'block';
       $('bmcp-log').textContent = (s.log_tail || []).join('\n');
@@ -2195,6 +2205,22 @@ $('bmcp-install').onclick = async () => {
     loadBmcpStatus();
   } catch (e) {
     $('bmcp-msg').textContent = e.message || 'Install failed to start';
+  }
+};
+$('bmcp-expose').onchange = async (e) => {
+  const on = e.target.checked;
+  $('bmcp-msg').textContent = '…';
+  try {
+    const r = await (await api('/settings/browser-mcp/expose', {
+      method: 'POST', body: JSON.stringify({ enabled: on }),
+    })).json();
+    $('bmcp-msg').textContent = r.restart_required
+      ? 'Restart the browser MCP service to apply'
+      : (on ? 'Exposed on LAN' : 'Back to localhost only');
+    loadBmcpStatus();
+  } catch (err) {
+    $('bmcp-msg').textContent = err.message || 'Failed';
+    e.target.checked = !on;
   }
 };
 

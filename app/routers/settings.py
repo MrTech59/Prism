@@ -305,3 +305,15 @@ async def browser_mcp_install(admin: dict = Depends(require_admin)):
         raise HTTPException(status_code=409, detail="Browser MCP already installed and running")
     asyncio.create_task(browser_install.install())
     return {"ok": True, "started": True}
+
+
+class ExposeIn(BaseModel):
+    enabled: bool
+
+
+@router.post("/browser-mcp/expose")
+async def browser_mcp_expose(body: ExposeIn, admin: dict = Depends(require_admin)):
+    result = await browser_install.set_exposed(body.enabled)
+    if not result.get("ok"):
+        raise HTTPException(status_code=400, detail=result.get("error", "failed"))
+    return result
