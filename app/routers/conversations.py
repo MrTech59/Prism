@@ -132,6 +132,28 @@ def rename_conversation(conversation_id: int, body: ConversationUpdate, user: di
     return _get_owned(conversation_id, user)
 
 
+@router.delete("/all")
+def delete_all_conversations(user: dict = Depends(current_user)):
+    """Delete every conversation owned by the caller.
+
+    Only the caller's own chats. Admin-created conversations are stored
+    with user_id NULL (visible to admins only), so an admin's "my chats"
+    are the NULL rows plus any rows tied to their account id. Regular
+    users only ever own user_id = their id.
+    """
+    uid = user.get("id")
+    with get_db() as conn:
+        if user.get("role") == "admin":
+            if uid is None:
+                cur = conn.execute("DELETE FROM conversations WHERE user_id IS NULL")
+            else:
+                cur = conn.execute(
+                    "DELETE FROM conversations WHERE user_id IS NULL OR user_id = ?", (uid,))
+        else:
+            cur = conn.execute("DELETE FROM conversations WHERE user_id = ?", (uid,))
+        return {"ok": True, "deleted": cur.rowcount}
+
+
 @router.delete("/{conversation_id}", status_code=204)
 def delete_conversation(conversation_id: int, user: dict = Depends(current_user)):
     row = _get_owned(conversation_id, user)

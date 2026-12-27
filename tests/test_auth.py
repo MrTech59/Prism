@@ -357,3 +357,19 @@ def test_admin_reset_password():
         r = c.post("/auth/users/9999/reset-password", headers=_h(admin["token"]),
                    json={"password": "newpass456"})
         assert r.status_code == 404
+
+
+def test_delete_all_conversations_scoped():
+    _clean()
+    with _client() as c:
+        a = _register(c, "delall-a")
+        b = _register(c, "delall-b")
+        for _ in range(2):
+            assert c.post("/conversations", headers=_h(a["token"]), json={}).status_code == 201
+        assert c.post("/conversations", headers=_h(b["token"]), json={}).status_code == 201
+        r = c.request("DELETE", "/conversations/all", headers=_h(a["token"]))
+        assert r.status_code == 200 and r.json()["deleted"] == 2
+        # admin sees everything: only b's chat should remain
+        mine = c.get("/conversations", headers=_h(a["token"])).json()
+        theirs = c.get("/conversations", headers=_h(b["token"])).json()
+        assert len(mine) == 1 and len(theirs) == 1
