@@ -502,6 +502,15 @@
         <button class="set-btn" id="mem-add">Add</button>
       </div>
     </div>
+    <div class="set-section" style="margin-top:16px">
+      <div class="set-label">Library search</div>
+      <div class="set-hint" style="margin-bottom:6px">Index uploaded documents so chat can quote them without re-attaching. Runs fully local (bge-small embeddings).</div>
+      <label class="set-row"><input type="checkbox" id="rag-enabled"> Enabled</label>
+      <div class="set-row" style="gap:8px;align-items:center;margin-top:6px">
+        <button class="set-btn secondary" id="rag-reindex">Reindex documents</button>
+        <span id="rag-status" class="set-hint"></span>
+      </div>
+    </div>
     </div>
     <div class="set-page hidden" id="page-general">
     <div class="set-section">
@@ -2108,6 +2117,7 @@ $('settings-save-all').onclick = async () => {
     if ($('github-webhook-secret').value.trim()) body.github_webhook_secret = $('github-webhook-secret').value.trim();
     body.audit_enabled = $('audit-enabled').checked;
     body.registration_open = $('reg-open').checked;
+    body.rag_enabled = $('rag-enabled').checked;
     const res = await api('/settings', { method: 'PUT', body: JSON.stringify(body) });
     if (!res.ok) {
       const d = await res.json().catch(() => ({}));
@@ -2154,6 +2164,8 @@ async function loadSettingsPanel() {
     $('github-webhook-secret').value = '';
     $('audit-enabled').checked = s.audit_enabled !== false;
     $('reg-open').checked = s.registration_open !== false;
+    $('rag-enabled').checked = s.rag_enabled !== false;
+    loadRagStatus();
     $('app-version').textContent = s.app_version || 'unknown';
     if (s.code_exec_backend === 'docker') loadDockerImages();
     loadMcpPanel();
@@ -2164,6 +2176,22 @@ async function loadSettingsPanel() {
     $('key-status').textContent = `Settings error: ${e.message}`;
   }
 }
+
+// ---------- Library search (RAG) ----------
+async function loadRagStatus() {
+  try {
+    const s = await (await api('/uploads/index-status')).json();
+    $('rag-status').textContent = `${s.indexed_docs}/${s.total_docs} docs indexed · ${s.chunks} chunks`;
+  } catch (e) { $('rag-status').textContent = ''; }
+}
+$('rag-reindex').onclick = async () => {
+  $('rag-status').textContent = 'Reindexing…';
+  try {
+    const r = await (await api('/uploads/reindex', { method: 'POST' })).json();
+    $('rag-status').textContent = `Queued ${r.queued} documents`;
+    setTimeout(loadRagStatus, 8000);
+  } catch (e) { $('rag-status').textContent = e.message || 'Reindex failed'; }
+};
 
 // ---------- Bundled browser MCP ----------
 let bmcpPoll = null;

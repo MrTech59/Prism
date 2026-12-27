@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from ..auth import current_user, conversation_scope, require_auth, scope_clause
 from ..config import get_settings
 from ..db import get_db
-from ..services import android, auditor, codeexec, coder, documents, mcp_manager, memory, nim, tracking
+from ..services import android, auditor, codeexec, coder, documents, mcp_manager, memory, nim, rag, tracking
 from ..settings_store import get_app_setting
 
 import logging
@@ -278,8 +278,10 @@ async def _stream_reply(request: ChatRequest, conversation_id: int, user: dict):
         convo = list(messages)
         usage_acc: dict[str, int] = {}
         mem_block = memory.system_block(request.message, _uid(user)) if not include_images else None
-        if mem_block:
-            convo.insert(0, {"role": "system", "content": mem_block})
+        rag_block = await rag.context_block(request.message, user)
+        context_block = "\n\n".join(b for b in (mem_block, rag_block) if b)
+        if context_block:
+            convo.insert(0, {"role": "system", "content": context_block})
         try:
             while True:
                 round_text = ""

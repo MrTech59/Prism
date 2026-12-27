@@ -1,3 +1,4 @@
+import asyncio
 import uuid
 from pathlib import Path
 
@@ -8,7 +9,7 @@ from pydantic import BaseModel
 from ..auth import current_user, require_auth
 from ..config import get_settings
 from ..db import get_db
-from ..services import documents
+from ..services import documents, rag
 
 router = APIRouter(prefix="/uploads", tags=["uploads"], dependencies=[Depends(require_auth)])
 
@@ -81,6 +82,9 @@ async def upload_file(file: UploadFile, user: dict = Depends(current_user)):
         )
         att_id = cur.lastrowid
 
+    if documents.is_document(file.content_type, file.filename) and rag.enabled():
+        asyncio.create_task(rag.index_attachment_async(att_id))
+
     return AttachmentOut(
         id=att_id,
         filename=file.filename or stored_name,
@@ -110,6 +114,32 @@ def _can_access_attachment(conn, attachment_id: int, user: dict) -> bool:
         (attachment_id, uid),
     ).fetchone()
     return linked is not None
+
+
+@router.get("/index-status")
+def rag_index_status(user: dict = Depends(current_user)):
+    return rag.index_status()
+
+
+@router.post("/reindex")
+async def reindex_documents(user: dict = Depends(current_user)):
+    """(Re)index all document attachments visible to this user, in background."""
+    uid = None if user.get("role") == "admin" else user["id"]
+    sql = "SELECT id FROM attachments WHERE mime NOT LIKE 'image/%'"
+    params: tuple = ()
+    if uid is not None:
+        sql += " AND user_id = ?"
+        params = (uid,)
+    with get_db() as conn:
+        ids = [r["id"] for r in conn.execute(sql, params).fetchall()]
+    started = 0
+    for att_id in ids:
+        task = asyncio.create_task(rag.index_attachment_async(att_id))
+        started += 1
+        # yield control so indexing tasks actually start
+        await asyncio.sleep(0)
+        task.add_done_callback(lambda t: t.exception())
+    return {"ok": True, "queued": started}
 
 
 @router.get("/{attachment_id}/file")
