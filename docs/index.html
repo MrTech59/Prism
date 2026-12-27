@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prism — Self-hosted AI chat, agents &amp; tools</title>
+<meta name="description" content="Prism is a self-hosted ChatGPT-style server: streaming chat, vision, voice, MCP agent tools, an Android app, and live agent view — on your own hardware.">
+<link rel="stylesheet" href="styles.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔮</text></svg>">
+</head>
+<body>
+
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="#top">◈ Prism</a>
+    <nav>
+      <a href="#features">Features</a>
+      <a href="#preview">Preview</a>
+      <a href="#quickstart">Quickstart</a>
+      <a class="gh" href="https://github.com/MrTech59/Prism" target="_blank" rel="noopener">GitHub ↗</a>
+    </nav>
+  </div>
+</header>
+
+<section class="hero" id="top">
+  <div class="wrap hero-grid">
+    <div class="hero-copy">
+      <p class="eyebrow">Self-hosted · FastAPI · NVIDIA NIM</p>
+      <h1>Your own AI chat server,<br>with <span class="grad">agents that can act.</span></h1>
+      <p class="lede">Prism is a ChatGPT-style backend and dashboard you run yourself. Streaming chat, vision, voice, persistent memory — plus MCP tools that let the model browse the web, run code, track packages, and drive a live Android emulator you can watch and take over.</p>
+      <div class="cta-row">
+        <a class="btn primary" href="https://github.com/MrTech59/Prism" target="_blank" rel="noopener">View on GitHub</a>
+        <a class="btn ghost" href="#quickstart">Self-host in 5 min</a>
+      </div>
+      <ul class="ticks">
+        <li>Single <code>install.sh</code></li>
+        <li>Multi-user accounts</li>
+        <li>Android companion app</li>
+        <li>Runs in Proxmox LXC</li>
+      </ul>
+    </div>
+
+    <!-- CSS-drawn chat mockup -->
+    <div class="mock" aria-hidden="true">
+      <div class="mock-bar"><i></i><i></i><i></i><span>prism — chat</span></div>
+      <div class="mock-body">
+        <div class="mock-side">
+          <div class="ms-head">+ New chat</div>
+          <div class="ms-item active">Refactor auth middleware</div>
+          <div class="ms-item">Trip planning for June</div>
+          <div class="ms-item">Explain this stack trace</div>
+          <div class="ms-item">Q3 budget summary</div>
+        </div>
+        <div class="mock-chat">
+          <div class="msg user">Can you check if the deploy is healthy and open the PR?</div>
+          <div class="msg ai">
+            <div class="think">⚡ tool calls · run_shell, github_pr</div>
+            Deploy is green — CI passed 4m ago and the service is active.
+            I opened <b>PR #128</b> with the fix. Want me to merge it?
+          </div>
+          <div class="msg user">yes, and summarize what changed</div>
+          <div class="msg ai typing"><i></i><i></i><i></i></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="features">
+  <div class="wrap">
+    <h2>Not just chat. <span class="grad">An agent platform.</span></h2>
+    <p class="sub">Everything below ships in the box — no plugins to hunt down.</p>
+    <div class="grid">
+      <div class="card"><div class="ic">💬</div><h3>Streaming chat</h3><p>SSE token-by-token responses, reasoning streams, markdown, tables, and code — the UI you already know, on your server.</p></div>
+      <div class="card"><div class="ic">🧠</div><h3>Adaptive memory</h3><p>The assistant remembers facts about you across chats and injects them when relevant. Inspect and edit everything in Settings.</p></div>
+      <div class="card"><div class="ic">🔌</div><h3>MCP agent tools</h3><p>Connect any MCP server — browser automation, Docker, Proxmox, APIs. Tool calls stream live into the Thinking panel.</p></div>
+      <div class="card"><div class="ic">🌐</div><h3>Browser automation</h3><p>A bundled Playwright browser MCP gives the model 30 <code>browser_*</code> tools — navigate, click, fill forms, screenshot — self-contained, no external service.</p></div>
+      <div class="card"><div class="ic">📱</div><h3>Android agent view</h3><p>Watch a live Android emulator the agent drives. See its screen in real time, take over control, or monitor via screencap. The companion app gets theme toggle and share-to-Prism.</p></div>
+      <div class="card"><div class="ic">⚡</div><h3>Code execution</h3><p><code>run_code</code> and <code>run_shell</code> tools in a persistent workspace — locally or in Docker on a remote host, behind a coding-mode toggle.</p></div>
+      <div class="card"><div class="ic">🎙️</div><h3>Voice in &amp; out</h3><p>Speech-to-text input and Piper TTS read-aloud replies, fully local.</p></div>
+      <div class="card"><div class="ic">📦</div><h3>Package tracking</h3><p>Ask "where's my package" — 500+ carriers via a built-in tracking tool with direct carrier links.</p></div>
+      <div class="card"><div class="ic">🛡️</div><h3>Security auditor</h3><p>Continuous GitHub repo scanning: Semgrep SAST, Gitleaks secrets, OSV dependencies — sandboxed, AI-triaged, Telegram alerts.</p></div>
+      <div class="card"><div class="ic">👥</div><h3>Multi-user</h3><p>Accounts with per-user data isolation, admin dashboard, projects, and a token fallback for scripts.</p></div>
+      <div class="card"><div class="ic">📎</div><h3>Attachments &amp; vision</h3><p>Images route to a vision model automatically; PDFs and text files are extracted into context.</p></div>
+      <div class="card"><div class="ic">🔔</div><h3>Scheduled tasks</h3><p>Cron-style agent tasks with results saved to conversations, Telegram push, and in-app notifications.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="preview" class="alt">
+  <div class="wrap">
+    <h2>How it fits together</h2>
+    <div class="arch">
+      <div class="arch-node you">You<br><small>web · Android app · API</small></div>
+      <div class="arch-arrow">→</div>
+      <div class="arch-node core">Prism<br><small>FastAPI · auth · chat · tools</small></div>
+      <div class="arch-arrow">→</div>
+      <div class="arch-node ext">Models &amp; tools<br><small>NVIDIA NIM · MCP servers · emulator · Docker</small></div>
+    </div>
+    <div class="facts">
+      <div><b>Python</b><span>FastAPI backend, SQLite storage</span></div>
+      <div><b>Compose</b><span>Android companion app</span></div>
+      <div><b>One script</b><span>install.sh — venv, deps, service, voice model</span></div>
+      <div><b>LXC-friendly</b><span>Runs happily in a Proxmox container</span></div>
+    </div>
+  </div>
+</section>
+
+<section id="quickstart">
+  <div class="wrap">
+    <h2>Self-host in five minutes</h2>
+    <p class="sub">Debian/Ubuntu (including Proxmox LXC) or Windows — one command.</p>
+    <div class="codeblock">
+      <div class="cb-tab">Linux / WSL</div>
+      <pre><code>curl -fsSL https://raw.githubusercontent.com/MrTech59/Prism/main/install.sh | bash -s -- --service</code></pre>
+    </div>
+    <div class="codeblock">
+      <div class="cb-tab">Windows (PowerShell)</div>
+      <pre><code>irm https://raw.githubusercontent.com/MrTech59/Prism/main/install.ps1 | iex</code></pre>
+    </div>
+    <p class="hint">Or clone and run <code>./install.sh --service</code> — it prompts for your NVIDIA NIM key, sets up auth, downloads the Piper voice model, and installs a systemd service. Optional extras (Android emulator, browser MCP) are opt-in.</p>
+    <p class="hint">Then open <code>https://&lt;your-server&gt;</code>, create an account, and chat. The Android APK builds from <code>android/</code> with Gradle.</p>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap foot-inner">
+    <span>◈ Prism</span>
+    <span>Self-hosted AI, your hardware, your rules.</span>
+    <a href="https://github.com/MrTech59/Prism" target="_blank" rel="noopener">github.com/MrTech59/Prism ↗</a>
+  </div>
+</footer>
+
+</body>
+</html>
