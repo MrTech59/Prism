@@ -1,11 +1,13 @@
+import asyncio
 import json
+import time
 from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
 
 from ..config import get_settings
-from ..settings_store import nim_api_key
+from ..settings_store import get_app_setting, nim_api_key, set_app_setting
 
 NIM_BASE_URL = "https://integrate.api.nvidia.com/v1"
 
@@ -112,3 +114,47 @@ async def list_models() -> list[dict]:
         )
         resp.raise_for_status()
         return resp.json().get("data", [])
+
+
+def dead_models() -> list[str]:
+    """Models that advertised themselves but failed a live probe."""
+    try:
+        return json.loads(get_app_setting("nim_dead_models") or "[]")
+    except Exception:  # noqa: BLE001
+        return []
+
+
+async def probe_model(model_id: str) -> bool:
+    """True if the model actually serves a minimal request."""
+    try:
+        async with httpx.AsyncClient(timeout=25.0) as client:
+            resp = await client.post(
+                f"{NIM_BASE_URL}/chat/completions",
+                headers=_headers(),
+                json={
+                    "model": model_id,
+                    "messages": [{"role": "user", "content": "hi"}],
+                    "max_tokens": 1,
+                    "temperature": 0,
+                },
+            )
+            return resp.status_code == 200
+    except Exception:  # noqa: BLE001
+        return False
+
+
+async def rescan_models() -> dict:
+    """Probe every advertised model; cache the ones that don't serve."""
+    models = await list_models()
+    ids = [m["id"] for m in models]
+    sem = asyncio.Semaphore(6)
+
+    async def check(mid: str):
+        async with sem:
+            return mid, await probe_model(mid)
+
+    results = await asyncio.gather(*(check(i) for i in ids))
+    dead = sorted(mid for mid, ok in results if not ok)
+    set_app_setting("nim_dead_models", json.dumps(dead))
+    set_app_setting("nim_models_scanned_at", str(int(time.time())))
+    return {"total": len(ids), "dead": dead}

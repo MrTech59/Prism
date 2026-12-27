@@ -389,6 +389,14 @@
       <select id="fallback-select" class="set-select"></select>
     </div>
     <div class="set-section">
+      <div class="set-label">Model health</div>
+      <div class="set-row" style="gap:8px;align-items:center">
+        <button class="set-btn secondary" id="model-rescan">Rescan models</button>
+        <span class="set-hint" id="model-rescan-status"></span>
+      </div>
+      <div class="set-hint" style="margin-top:2px">Probes every advertised model with a live request and hides any that are out of service.</div>
+    </div>
+    <div class="set-section">
       <div class="set-label">Reply model</div>
       <div id="model-radios"></div>
     </div>
@@ -2123,6 +2131,26 @@ async function saveModelSelection() {
 }
 $('primary-select').addEventListener('change', saveModelSelection);
 $('fallback-select').addEventListener('change', saveModelSelection);
+
+$('model-rescan').onclick = async () => {
+  const btn = $('model-rescan'), st = $('model-rescan-status');
+  btn.disabled = true;
+  st.textContent = 'Probing models… (can take a minute)';
+  try {
+    const res = await api('/settings/models/rescan', { method: 'POST', body: '{}' });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(d.detail || `HTTP ${res.status}`);
+    st.textContent = d.dead.length
+      ? `${d.dead.length} of ${d.total} models out of service — hidden from the lists`
+      : `All ${d.total} advertised models are serving`;
+    await loadAvailableModels();
+    const s = await (await api('/settings')).json();
+    fillModelSelects(s.primary_model, s.secondary_model);
+  } catch (e) {
+    st.textContent = `Rescan failed: ${e.message}`;
+  }
+  btn.disabled = false;
+};
 
 // ---------- Self-update ----------
 $('btn-update').onclick = async () => {

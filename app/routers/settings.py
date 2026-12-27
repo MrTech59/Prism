@@ -146,12 +146,27 @@ async def docker_images(admin: dict = Depends(require_admin)):
 
 @router.get("/models/available")
 async def available_models():
-    """All models the configured NIM key can see."""
+    """All models the configured NIM key can see, minus probed-dead ones."""
     try:
         models = await nim.list_models()
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"Failed to list NIM models: {exc}") from exc
-    return {"models": sorted(m["id"] for m in models), "key_source": "custom" if get_app_setting("nim_api_key") else "env"}
+    dead = set(nim.dead_models())
+    ids = sorted(m["id"] for m in models if m["id"] not in dead)
+    return {
+        "models": ids,
+        "dead_models": sorted(dead),
+        "key_source": "custom" if get_app_setting("nim_api_key") else "env",
+    }
+
+
+@router.post("/models/rescan")
+async def rescan_models(admin: dict = Depends(require_admin)):
+    """Probe every advertised model and drop the ones that don't serve."""
+    try:
+        return await nim.rescan_models()
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"Model rescan failed: {exc}") from exc
 
 
 # ---------- self-update ----------

@@ -373,3 +373,23 @@ def test_delete_all_conversations_scoped():
         mine = c.get("/conversations", headers=_h(a["token"])).json()
         theirs = c.get("/conversations", headers=_h(b["token"])).json()
         assert len(mine) == 1 and len(theirs) == 1
+
+
+def test_available_models_filters_dead(monkeypatch):
+    import app.services.nim as nim_mod
+    from app.settings_store import set_app_setting
+
+    async def fake_list():
+        return [{"id": "good/model"}, {"id": "dead/model"}]
+
+    monkeypatch.setattr(nim_mod, "list_models", fake_list)
+    set_app_setting("nim_dead_models", '["dead/model"]')
+    try:
+        with _client() as c:
+            r = c.get("/settings/models/available", headers=_h("legacy-admin-token"))
+            assert r.status_code == 200
+            body = r.json()
+            assert body["models"] == ["good/model"]
+            assert body["dead_models"] == ["dead/model"]
+    finally:
+        set_app_setting("nim_dead_models", "[]")
