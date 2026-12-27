@@ -26,6 +26,7 @@ async def chat_completion_stream(
     max_tokens: int | None = None,
     reasoning_effort: str | None = None,
     tools: list[dict] | None = None,
+    usage_out: dict | None = None,
 ) -> AsyncIterator[tuple[str, Any]]:
     """Yield (kind, payload) tuples from the NIM chat completions endpoint.
 
@@ -40,6 +41,7 @@ async def chat_completion_stream(
         "messages": messages,
         "temperature": temperature,
         "stream": True,
+        "stream_options": {"include_usage": True},
     }
     if max_tokens:
         payload["max_tokens"] = max_tokens
@@ -71,6 +73,8 @@ async def chat_completion_stream(
                     continue
                 choices = chunk.get("choices") or []
                 if not choices:
+                    if usage_out is not None and chunk.get("usage"):
+                        usage_out.update(chunk["usage"])
                     continue  # final usage chunk has an empty choices list
                 choice = choices[0]
                 delta_obj = choice.get("delta", {})
@@ -96,8 +100,8 @@ async def chat_completion_stream(
                         acc["function"]["name"] += fn["name"]
                     if fn.get("arguments"):
                         acc["function"]["arguments"] += fn["arguments"]
-                if choice.get("finish_reason") == "tool_calls":
-                    break
+                # Don't break on finish_reason="tool_calls" — the usage
+                # chunk follows it and we want to capture token counts.
             if tool_acc:
                 yield (
                     "tool_calls",

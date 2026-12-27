@@ -10,6 +10,8 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ExitToApp
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -28,6 +30,8 @@ fun ConversationsScreen(
     onLibrary: () -> Unit,
     onLogout: () -> Unit = {},
     username: String = "",
+    darkTheme: Boolean = true,
+    onToggleTheme: () -> Unit = {},
 ) {
     var convs by remember { mutableStateOf<List<Conversation>>(emptyList()) }
     var showServerSettings by remember { mutableStateOf(false) }
@@ -64,6 +68,12 @@ fun ConversationsScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = onToggleTheme) {
+                        Icon(
+                            if (darkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
+                            contentDescription = "Toggle theme",
+                        )
+                    }
                     IconButton(onClick = { showServerSettings = true }) {
                         Icon(Icons.Default.Settings, contentDescription = "Server settings")
                     }

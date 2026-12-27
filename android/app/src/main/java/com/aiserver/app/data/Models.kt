@@ -116,3 +116,8 @@ data class MeResponse(val user: AuthUser = AuthUser())
 object AttachmentBus {
     val picked = kotlinx.coroutines.flow.MutableStateFlow<UploadOut?>(null)
 }
+
+/** Holds text shared into the app (ACTION_SEND) until a chat picks it up. */
+object ShareBus {
+    var pending: String? = null
+}

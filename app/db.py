@@ -188,6 +188,28 @@ CREATE TABLE IF NOT EXISTS auth_tokens (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+CREATE TABLE IF NOT EXISTS token_usage (
+    day TEXT NOT NULL,
+    user_id INTEGER NOT NULL DEFAULT -1,
+    model TEXT NOT NULL,
+    prompt_tokens INTEGER NOT NULL DEFAULT 0,
+    completion_tokens INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, user_id, model)
+);
+
+CREATE TABLE IF NOT EXISTS notifications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER,
+    kind TEXT NOT NULL DEFAULT 'task',
+    title TEXT NOT NULL,
+    body TEXT NOT NULL DEFAULT '',
+    conversation_id INTEGER,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    read INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, read, id);
 """
 
 

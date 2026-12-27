@@ -103,16 +103,34 @@ def _due(task: dict, now: datetime) -> bool:
     return now - last >= timedelta(minutes=mins)
 
 
+def _notify(task: dict, title: str, body: str, conv_id: int | None,
+            failed: bool = False) -> None:
+    """In-app notification + Telegram (Telegram failures are non-fatal)."""
+    try:
+        with get_db() as conn:
+            conn.execute(
+                "INSERT INTO notifications (user_id, kind, title, body, conversation_id, read)"
+                " VALUES (?, 'task', ?, ?, ?, 0)",
+                (task.get("user_id"), title, body[:2000], conv_id),
+            )
+    except Exception as exc:  # noqa: BLE001
+        log.warning("notification insert failed: %r", exc)
+    icon = "⚠️" if failed else "✅"
+    asyncio.ensure_future(
+        telegram.send_message(f"{icon} {title}\n\n{task['prompt'][:100]}\n\n{body[:3000]}")
+    )
+
+
 async def _run_task(task: dict) -> None:
     prompt = task["prompt"]
     title = f"⏰ {prompt[:50]}"
     try:
-        _conv_id, result = await headless.run_prompt(prompt, title=title, user_id=task.get("user_id"))
+        conv_id, result = await headless.run_prompt(prompt, title=title, user_id=task.get("user_id"))
         snippet = (result or "(empty response)")[:3500]
-        await telegram.send_message(f"⏰ Scheduled task\n\n{prompt[:100]}\n\n{snippet}")
+        _notify(task, "Scheduled task complete", snippet, conv_id)
     except Exception as exc:  # noqa: BLE001
         log.warning("scheduled task %s failed: %r", task["id"], exc)
-        await telegram.send_message(f"⚠️ Scheduled task failed\n\n{prompt[:100]}\n\n{exc}")
+        _notify(task, "Scheduled task failed", str(exc), None, failed=True)
 
 
 async def _check_due() -> None:

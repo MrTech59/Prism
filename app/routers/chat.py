@@ -2,6 +2,7 @@ import asyncio
 import base64
 import json
 import re
+import time
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -275,6 +276,7 @@ async def _stream_reply(request: ChatRequest, conversation_id: int, user: dict):
         emitted = False
         tool_rounds = 0
         convo = list(messages)
+        usage_acc: dict[str, int] = {}
         mem_block = memory.system_block(request.message, _uid(user)) if not include_images else None
         if mem_block:
             convo.insert(0, {"role": "system", "content": mem_block})
@@ -282,12 +284,14 @@ async def _stream_reply(request: ChatRequest, conversation_id: int, user: dict):
             while True:
                 round_text = ""
                 tool_calls: list[dict] = []
+                round_usage: dict = {}
                 async for kind, payload in nim.chat_completion_stream(
                     convo,
                     model=candidate,
                     temperature=request.temperature,
                     reasoning_effort=request.reasoning_effort,
                     tools=mcp_tools or None,
+                    usage_out=round_usage,
                 ):
                     emitted = True
                     if kind == "reasoning":
@@ -299,9 +303,13 @@ async def _stream_reply(request: ChatRequest, conversation_id: int, user: dict):
                         yield f"data: {json.dumps({'delta': payload})}\n\n"
                     elif kind == "tool_calls":
                         tool_calls = payload
+                for k in ("prompt_tokens", "completion_tokens", "total_tokens"):
+                    if round_usage.get(k):
+                        usage_acc[k] = usage_acc.get(k, 0) + int(round_usage[k])
                 if not tool_calls or tool_rounds >= MAX_TOOL_ROUNDS:
                     used_model = candidate
                     completed = True
+                    _record_usage(user, candidate, usage_acc)
                     break
                 tool_rounds += 1
                 used_tools = True
@@ -410,6 +418,69 @@ async def _stream_reply(request: ChatRequest, conversation_id: int, user: dict):
     if used_tools and request.telegram_notify:
         await _notify_telegram(conversation_id, full_response, failed=False)
     yield f"data: {json.dumps({'done': True, 'conversation_id': conversation_id})}\n\n"
+
+
+def _record_usage(user: dict, model: str, usage: dict) -> None:
+    """Accumulate token counts into token_usage (per day/user/model)."""
+    prompt = int(usage.get("prompt_tokens") or 0)
+    completion = int(usage.get("completion_tokens") or 0)
+    if not (prompt or completion):
+        return
+    uid = user.get("id") if user.get("role") != "admin" else -1
+    if uid is None:
+        uid = -1
+    day = time.strftime("%Y-%m-%d", time.gmtime())
+    try:
+        with get_db() as conn:
+            conn.execute(
+                "INSERT INTO token_usage (day, user_id, model, prompt_tokens, completion_tokens)"
+                " VALUES (?,?,?,?,?)"
+                " ON CONFLICT(day, user_id, model) DO UPDATE SET"
+                " prompt_tokens = prompt_tokens + excluded.prompt_tokens,"
+                " completion_tokens = completion_tokens + excluded.completion_tokens",
+                (day, uid, model, prompt, completion),
+            )
+    except Exception as exc:  # noqa: BLE001
+        log.warning("token usage record failed: %r", exc)
+
+
+@router.get("/usage")
+def usage_summary(days: int = 7, user: dict = Depends(current_user)):
+    """Token usage for the caller (admins see everyone)."""
+    days = max(1, min(days, 90))
+    is_admin = user.get("role") == "admin"
+    uid = -1 if is_admin else (user.get("id") or -1)
+    with get_db() as conn:
+        if is_admin:
+            scope_sql, params = "", ()
+        else:
+            scope_sql, params = " AND user_id = ?", (uid,)
+        rows = conn.execute(
+            "SELECT day, model, SUM(prompt_tokens) AS p, SUM(completion_tokens) AS c"
+            " FROM token_usage"
+            f" WHERE day >= date('now', ?) {scope_sql}"
+            " GROUP BY day, model ORDER BY day DESC",
+            (f"-{days} days", *params),
+        ).fetchall()
+    by_day: dict[str, dict] = {}
+    by_model: dict[str, dict] = {}
+    for r in rows:
+        p, c = int(r["p"]), int(r["c"])
+        d = by_day.setdefault(r["day"], {"prompt": 0, "completion": 0})
+        d["prompt"] += p
+        d["completion"] += c
+        m = by_model.setdefault(r["model"], {"prompt": 0, "completion": 0})
+        m["prompt"] += p
+        m["completion"] += c
+    today = by_day.get(time.strftime("%Y-%m-%d", time.gmtime()), {"prompt": 0, "completion": 0})
+    return {
+        "today": today,
+        "days": [{"day": d, **v} for d, v in sorted(by_day.items(), reverse=True)],
+        "by_model": [
+            {"model": m, **v} for m, v in
+            sorted(by_model.items(), key=lambda kv: -(kv[1]["prompt"] + kv[1]["completion"]))[:10]
+        ],
+    }
 
 
 async def _notify_telegram(conversation_id: int, full_response: str, failed: bool) -> None:

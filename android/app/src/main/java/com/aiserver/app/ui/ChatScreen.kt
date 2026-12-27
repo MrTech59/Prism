@@ -87,6 +87,15 @@ fun ChatScreen(conversationId: Int, onBack: () -> Unit, onOpenLibrary: () -> Uni
         selectedVoice = voices?.default?.substringAfterLast('/')?.removeSuffix(".onnx")
     }
 
+    // Share-to-Prism: send any text shared into the app as the first message.
+    LaunchedEffect(Unit) {
+        val shared = com.aiserver.app.data.ShareBus.pending
+        if (!shared.isNullOrBlank()) {
+            com.aiserver.app.data.ShareBus.pending = null
+            vm.send(shared, emptyList(), null)
+        }
+    }
+
     // Auto-speak: enqueue sentences as they stream (always on in voice mode)
     var spokenUpTo by remember { mutableStateOf(0) }
     LaunchedEffect(liveContent, autoSpeak, voiceMode) {

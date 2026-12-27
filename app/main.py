@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import get_settings
 from .db import init_db
-from .routers import audit, auth, chat, conversations, mcp, memory, projects, schedule, settings, uploads, voice, workspace
+from .routers import audit, auth, chat, conversations, mcp, memory, notifications, projects, schedule, settings, uploads, voice, workspace
 from .services import auditor, scheduler, telegram_bot
 
 
@@ -46,6 +46,7 @@ app.include_router(memory.router)
 app.include_router(workspace.router)
 app.include_router(mcp.router)
 app.include_router(mcp.public_router)
+app.include_router(notifications.router)
 app.include_router(audit.router)
 app.include_router(audit.webhook_router)
 

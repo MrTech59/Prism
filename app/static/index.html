@@ -46,6 +46,20 @@
   #sidebar footer { padding: 10px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   #sidebar-footer .icon { font-size: 12px; padding: 4px 8px; white-space: nowrap; }
   #conn-status { margin-left: auto; }
+  #sidebar-footer { position: relative; }
+  #notif-btn { position: relative; }
+  #notif-badge { position: absolute; top: -5px; right: -5px; background: #e5484d; color: #fff; font-size: 9px; font-weight: 700; border-radius: 8px; padding: 1px 4px; line-height: 12px; }
+  #notif-panel { position: absolute; bottom: calc(100% + 6px); left: 0; right: 0; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.5); max-height: 340px; overflow-y: auto; z-index: 50; display: none; }
+  #notif-panel.open { display: block; }
+  .notif-head { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--border); font-size: 12px; font-weight: 600; }
+  .notif-head button { background: none; border: none; color: var(--accent); cursor: pointer; font-size: 11px; }
+  .notif-item { padding: 8px 10px; border-bottom: 1px solid var(--border); cursor: pointer; }
+  .notif-item:hover { background: #2a2a2a; }
+  .notif-item.unread { background: rgba(16,163,127,.07); }
+  .notif-title { font-size: 12px; font-weight: 600; }
+  .notif-body { font-size: 11px; color: var(--muted); margin-top: 2px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .notif-date { font-size: 10px; color: var(--muted); margin-top: 3px; }
+  .notif-empty { padding: 14px; font-size: 12px; color: var(--muted); text-align: center; }
 
   /* Main */
   #main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
@@ -461,6 +475,10 @@
         <button class="set-btn secondary" id="pw-open">Change password</button>
       </div>
     </div>
+    <div class="set-section" style="margin-top:16px">
+      <div class="set-label">Usage</div>
+      <div id="usage-summary" class="set-hint">Loading…</div>
+    </div>
     <label class="set-row" title="Read replies aloud automatically">
       <input type="checkbox" id="auto-speak"> Auto-speak replies
     </label>
@@ -671,10 +689,15 @@
   <div id="search-results" class="hidden"></div>
   <div id="conv-list"></div>
   <footer id="sidebar-footer">
+    <button class="icon" id="notif-btn" title="Notifications">🔔<span id="notif-badge" class="hidden"></span></button>
     <button class="icon" id="audit-btn" title="Security auditor">🛡</button>
     <button class="icon" id="settings-btn" title="Settings"><svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3"/><path d="M14 2v4M8 10v4M16 18v4"/></svg> Settings</button>
     <button class="icon" id="logout-btn" title="Sign out">⏻</button>
     <span id="conn-status">Not connected</span>
+    <div id="notif-panel">
+      <div class="notif-head"><span>Notifications</span><button id="notif-read-all">Mark all read</button></div>
+      <div id="notif-list"><div class="notif-empty">No notifications</div></div>
+    </div>
   </footer>
 </div>
 
@@ -2093,8 +2116,29 @@ async function loadSettingsPanel() {
     loadMcpPanel();
     loadSchedulePanel();
     loadMemoryPanel();
+    loadUsagePanel();
   } catch (e) {
     $('key-status').textContent = `Settings error: ${e.message}`;
+  }
+}
+
+async function loadUsagePanel() {
+  try {
+    const u = await (await api('/chat/usage')).json();
+    const fmt = n => n >= 10000 ? (n / 1000).toFixed(1) + 'k' : (n || 0).toLocaleString();
+    const t = u.today || {};
+    const todayTotal = (t.prompt || 0) + (t.completion || 0);
+    const weekTotal = (u.days || []).reduce((a, d) => a + (d.prompt || 0) + (d.completion || 0), 0);
+    let html = `<div>Today: <b>${fmt(todayTotal)}</b> tokens ` +
+      `(${fmt(t.prompt)} in / ${fmt(t.completion)} out)</div>` +
+      `<div>Last ${u.days ? u.days.length : 7} days: <b>${fmt(weekTotal)}</b> tokens</div>`;
+    if (u.by_model && u.by_model.length) {
+      html += '<div style="margin-top:6px">By model:</div>' + u.by_model.slice(0, 5).map(m =>
+        `<div style="padding-left:10px">· ${_esc(m.model)} — ${fmt((m.prompt || 0) + (m.completion || 0))}</div>`).join('');
+    }
+    $('usage-summary').innerHTML = html;
+  } catch (e) {
+    $('usage-summary').textContent = 'Usage unavailable';
   }
 }
 
@@ -3140,6 +3184,51 @@ $('audit-overlay').addEventListener('click', (e) => {
   if (e.target === $('audit-overlay')) $('audit-overlay').classList.add('hidden');
 });
 
+// ---------- Notifications ----------
+async function refreshNotifications() {
+  try {
+    const d = await (await api('/notifications')).json();
+    const badge = $('notif-badge');
+    if (d.unread > 0) {
+      badge.textContent = d.unread > 9 ? '9+' : d.unread;
+      badge.classList.remove('hidden');
+    } else {
+      badge.classList.add('hidden');
+    }
+    $('notif-list').innerHTML = d.items.length ? d.items.map(n => `
+      <div class="notif-item ${n.read ? '' : 'unread'}" data-id="${n.id}" data-conv="${n.conversation_id || ''}">
+        <div class="notif-title">${_esc(n.title)}</div>
+        ${n.body ? `<div class="notif-body">${_esc(n.body)}</div>` : ''}
+        <div class="notif-date">${_esc((n.created_at || '').replace('T', ' ').slice(0, 16))}</div>
+      </div>`).join('') : '<div class="notif-empty">No notifications</div>';
+    document.querySelectorAll('.notif-item').forEach(el => {
+      el.onclick = async () => {
+        await api(`/notifications/${el.dataset.id}/read`, { method: 'POST' });
+        if (el.dataset.conv) openConversation(+el.dataset.conv);
+        $('notif-panel').classList.remove('open');
+        refreshNotifications();
+      };
+    });
+  } catch (e) { /* not logged in / server down — badge just stays stale */ }
+}
+
+$('notif-btn').onclick = (e) => {
+  e.stopPropagation();
+  const p = $('notif-panel');
+  p.classList.toggle('open');
+  if (p.classList.contains('open')) refreshNotifications();
+};
+$('notif-read-all').onclick = async (e) => {
+  e.stopPropagation();
+  await api('/notifications/read-all', { method: 'POST' });
+  refreshNotifications();
+};
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#notif-panel') && !e.target.closest('#notif-btn')) {
+    $('notif-panel').classList.remove('open');
+  }
+});
+
 // ---------- Boot ----------
 async function applyRole() {
   try {
@@ -3170,6 +3259,8 @@ async function boot() {
     await loadConversations();
     auditFromHash();
     await applyRole();
+    refreshNotifications();
+    setInterval(refreshNotifications, 60000);
     $('login-overlay').classList.add('hidden');
   } catch (e) {
     showLogin();

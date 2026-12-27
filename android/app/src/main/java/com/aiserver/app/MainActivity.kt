@@ -1,5 +1,6 @@
 package com.aiserver.app
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -23,6 +24,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.aiserver.app.data.Api
+import com.aiserver.app.data.ShareBus
 import com.aiserver.app.ui.ChatScreen
 import com.aiserver.app.ui.ConversationsScreen
 import com.aiserver.app.ui.LibraryScreen
@@ -31,24 +33,65 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        captureShare(intent)
         val prefs = getSharedPreferences("ai_prefs", MODE_PRIVATE)
         Api.baseUrl = prefs.getString("base_url", Api.baseUrl) ?: Api.baseUrl
         Api.token = prefs.getString("api_token", "") ?: ""
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF10A37F))) {
+            var darkTheme by remember { mutableStateOf(prefs.getBoolean("dark_theme", true)) }
+            MaterialTheme(
+                colorScheme = if (darkTheme) {
+                    darkColorScheme(primary = Color(0xFF10A37F))
+                } else {
+                    lightColorScheme(primary = Color(0xFF10A37F))
+                },
+            ) {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    AIApp(prefs)
+                    AIApp(
+                        prefs,
+                        darkTheme = darkTheme,
+                        onToggleTheme = {
+                            darkTheme = !darkTheme
+                            prefs.edit().putBoolean("dark_theme", darkTheme).apply()
+                        },
+                    )
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        captureShare(intent)
+    }
+
+    private fun captureShare(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
+            intent.getStringExtra(Intent.EXTRA_TEXT)?.let { ShareBus.pending = it }
         }
     }
 }
 
 @Composable
-fun AIApp(prefs: android.content.SharedPreferences) {
+fun AIApp(
+    prefs: android.content.SharedPreferences,
+    darkTheme: Boolean,
+    onToggleTheme: () -> Unit,
+) {
     var loggedIn by remember { mutableStateOf(Api.token.isNotEmpty()) }
     val nav = rememberNavController()
     val scope = rememberCoroutineScope()
+
+    // Share-to-Prism: a pending share opens a fresh chat once logged in.
+    LaunchedEffect(loggedIn) {
+        val shared = ShareBus.pending
+        if (loggedIn && !shared.isNullOrBlank()) {
+            try {
+                val c = Api.createConversation()
+                nav.navigate("chat/${c.id}")
+            } catch (_: Exception) { /* ShareBus.pending survives for next launch */ }
+        }
+    }
 
     if (!loggedIn) {
         LoginScreen(prefs = prefs, onLogin = {
@@ -63,6 +106,8 @@ fun AIApp(prefs: android.content.SharedPreferences) {
                 onOpen = { id -> nav.navigate("chat/$id") },
                 onNewChat = { id -> nav.navigate("chat/$id") { popUpTo("conversations") } },
                 onLibrary = { nav.navigate("library") },
+                darkTheme = darkTheme,
+                onToggleTheme = onToggleTheme,
                 onLogout = {
                     scope.launch {
                         Api.logout()
