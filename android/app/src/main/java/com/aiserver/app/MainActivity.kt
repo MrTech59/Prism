@@ -74,6 +74,7 @@ fun AIApp(prefs: android.content.SharedPreferences) {
                         loggedIn = false
                     }
                 },
+                username = prefs.getString("username", "") ?: "",
             )
         }
         composable(
@@ -216,20 +217,22 @@ fun LoginScreen(prefs: android.content.SharedPreferences, onLogin: () -> Unit) {
                     Api.baseUrl = url.trim()
                     Api.token = token.trim()
                     scope.launch {
-                        val r = Api.health()
-                        val err = r.exceptionOrNull()
-                        if (err == null && r.getOrDefault(false)) {
+                        try {
+                            val me = Api.me()
                             prefs.edit()
                                 .putString("api_token", Api.token)
                                 .putString("base_url", Api.baseUrl)
-                                .remove("username")
+                                .putString("username", me.username)
                                 .apply()
                             onLogin()
-                        } else {
-                            error = if (err != null) "Cannot reach server: ${err.message ?: "unknown"}"
-                                else "Server reachable but health check failed"
-                        }
-                        busy = false
+                        } catch (e: Exception) {
+                            val msg = e.message.orEmpty()
+                            error = if (msg.startsWith("HTTP 401") || msg.startsWith("HTTP 403")) {
+                                "Invalid token"
+                            } else {
+                                "Cannot reach server: ${msg.ifBlank { "unknown" }}"
+                            }
+                        } finally { busy = false }
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),

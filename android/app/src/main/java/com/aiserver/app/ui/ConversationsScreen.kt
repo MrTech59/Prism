@@ -22,7 +22,13 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ConversationsScreen(onOpen: (Int) -> Unit, onNewChat: (Int) -> Unit, onLibrary: () -> Unit, onLogout: () -> Unit = {}) {
+fun ConversationsScreen(
+    onOpen: (Int) -> Unit,
+    onNewChat: (Int) -> Unit,
+    onLibrary: () -> Unit,
+    onLogout: () -> Unit = {},
+    username: String = "",
+) {
     var convs by remember { mutableStateOf<List<Conversation>>(emptyList()) }
     var showServerSettings by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -47,6 +53,14 @@ fun ConversationsScreen(onOpen: (Int) -> Unit, onNewChat: (Int) -> Unit, onLibra
                         )
                         Spacer(Modifier.width(8.dp))
                         Text("Prism")
+                        if (username.isNotBlank()) {
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                "· $username",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 },
                 actions = {
