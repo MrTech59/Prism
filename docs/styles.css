@@ -86,6 +86,12 @@ h2 { font-size: clamp(26px, 3vw, 36px); letter-spacing: -.5px; margin-bottom: 10
 .card p { color: var(--muted); font-size: 14px; }
 .card code { font-size: 12px; }
 
+/* screenshots */
+.shots-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 20px; }
+.shots-grid figure { margin: 0; }
+.shots-grid img { width: 100%; border: 1px solid var(--border); border-radius: 12px; display: block; box-shadow: 0 12px 32px rgba(0,0,0,.4); }
+.shots-grid figcaption { color: var(--muted); font-size: 13px; margin-top: 8px; text-align: center; }
+
 /* architecture */
 .arch { display: flex; align-items: stretch; gap: 12px; margin-bottom: 48px; flex-wrap: wrap; }
 .arch-node { flex: 1; min-width: 180px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 20px; text-align: center; font-weight: 600; }
