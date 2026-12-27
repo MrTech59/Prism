@@ -8,3 +8,4 @@ __pycache__/
 # local docker image exports
 *.tar
 browser_mcp/.env
+.helix-worktrees/
