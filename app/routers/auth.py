@@ -231,9 +231,25 @@ def _pair_base_url(request: Request) -> str:
 
 
 @router.get("/pair-qr")
-def pair_qr(request: Request, user: dict = Depends(current_user)):
-    """SVG QR encoding {url, one-time pairing code} for the Android app."""
-    if user.get("id") is None:
+def pair_qr(request: Request, user: dict = Depends(current_user),
+            user_id: int | None = None):
+    """SVG QR encoding {url, one-time pairing code} for the Android app.
+
+    ``user_id`` targets another account and requires admin — used by the
+    user-management "pair" button so an admin can enroll a device for a
+    user without that user's web session.
+    """
+    target_id = user.get("id")
+    if user_id is not None:
+        if user.get("role") != "admin":
+            raise HTTPException(status_code=403, detail="Admin only")
+        with get_db() as conn:
+            exists = conn.execute("SELECT id FROM users WHERE id = ?",
+                                  (user_id,)).fetchone()
+        if not exists:
+            raise HTTPException(status_code=404, detail="User not found")
+        target_id = user_id
+    if target_id is None:
         raise HTTPException(status_code=400,
                             detail="Pairing requires a user account (not the legacy admin token)")
     code = _new_pair_code()
@@ -241,7 +257,7 @@ def pair_qr(request: Request, user: dict = Depends(current_user)):
         conn.execute(
             "INSERT INTO pairing_codes (code_hash, user_id, expires_at) "
             "VALUES (?, ?, datetime('now', ?))",
-            (_code_hash(code), user["id"], f"+{_PAIR_TTL_MINUTES} minutes"),
+            (_code_hash(code), target_id, f"+{_PAIR_TTL_MINUTES} minutes"),
         )
     payload = json.dumps({
         "type": "prism-pair", "v": 1,
