@@ -10,6 +10,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -24,6 +25,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.aiserver.app.data.Api
+import com.aiserver.app.data.Discovery
 import com.aiserver.app.data.ShareBus
 import com.aiserver.app.ui.ChatScreen
 import com.aiserver.app.ui.ConversationsScreen
@@ -150,6 +152,8 @@ fun LoginScreen(prefs: android.content.SharedPreferences, onLogin: () -> Unit) {
     var useAccount by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var searching by remember { mutableStateOf(false) }
+    var searchMsg by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     Column(
@@ -169,14 +173,56 @@ fun LoginScreen(prefs: android.content.SharedPreferences, onLogin: () -> Unit) {
         Spacer(Modifier.height(8.dp))
         Text("Prism", style = MaterialTheme.typography.headlineMedium)
         Spacer(Modifier.height(24.dp))
-        OutlinedTextField(
-            value = url,
-            onValueChange = { url = it },
-            label = { Text("Server URL") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-            modifier = Modifier.fillMaxWidth(),
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedTextField(
+                value = url,
+                onValueChange = { url = it; searchMsg = null },
+                label = { Text("Server URL") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                modifier = Modifier.weight(1f),
+            )
+            Button(
+                enabled = !searching,
+                onClick = {
+                    searching = true
+                    searchMsg = null
+                    scope.launch {
+                        try {
+                            val found = Discovery.find()
+                            if (found.isNotEmpty()) {
+                                url = found.first()
+                                searchMsg = "Found: ${found.joinToString()}"
+                            } else {
+                                searchMsg = "No Prism server found on this network"
+                            }
+                        } catch (e: Exception) {
+                            searchMsg = "Search failed: ${e.message}"
+                        } finally {
+                            searching = false
+                        }
+                    }
+                },
+            ) {
+                if (searching) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                    )
+                } else {
+                    Icon(Icons.Default.Search, contentDescription = "Search for server")
+                }
+            }
+        }
+        searchMsg?.let {
+            Spacer(Modifier.height(4.dp))
+            Text(it, style = MaterialTheme.typography.bodySmall,
+                color = if (it.startsWith("Found")) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.error)
+        }
         Spacer(Modifier.height(12.dp))
 
         if (useAccount) {
