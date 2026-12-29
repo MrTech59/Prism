@@ -784,7 +784,6 @@
     <button class="icon" id="notif-btn" title="Notifications">🔔<span id="notif-badge" class="hidden"></span></button>
     <button class="icon" id="audit-btn" title="Security auditor">🛡</button>
     <button class="icon" id="settings-btn" title="Settings"><svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3"/><path d="M14 2v4M8 10v4M16 18v4"/></svg> Settings</button>
-    <button class="icon" id="pair-btn" title="Pair Android app">📱</button>
     <button class="icon" id="logout-btn" title="Sign out">⏻</button>
     <span id="conn-status">Not connected</span>
     <div id="notif-panel">
@@ -1086,7 +1085,6 @@ async function openPairQr(userId, label) {
   }
   $('pair-overlay').classList.remove('hidden');
 }
-$('pair-btn').onclick = () => openPairQr(null);
 $('pair-overlay').onclick = (e) => {
   if (e.target.id === 'pair-overlay' || e.target.id === 'pair-close')
     $('pair-overlay').classList.add('hidden');
@@ -2289,9 +2287,13 @@ $('settings-close').onclick = () => $('settings-overlay').classList.add('hidden'
 $('settings-x').onclick = () => $('settings-overlay').classList.add('hidden');
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
-  for (const id of ['settings-overlay', 'audit-overlay', 'lib-overlay', 'edit-overlay', 'pw-overlay', 'resetpw-overlay', 'newuser-overlay']) {
+  for (const id of ['settings-overlay', 'audit-overlay', 'lib-overlay', 'edit-overlay', 'pw-overlay', 'resetpw-overlay', 'newuser-overlay', 'pair-overlay']) {
     const el = $(id);
-    if (el && !el.classList.contains('hidden')) { el.classList.add('hidden'); return; }
+    if (el && !el.classList.contains('hidden')) {
+      el.classList.add('hidden');
+      if (id === 'audit-overlay') closeAuditOverlay();
+      return;
+    }
   }
 });
 
@@ -3674,9 +3676,15 @@ $('audit-btn').onclick = () => {
   openAuditOverlay('repos', {});
 };
 window.addEventListener('hashchange', auditFromHash);
-$('audit-close').onclick = () => $('audit-overlay').classList.add('hidden');
+function closeAuditOverlay() {
+  $('audit-overlay').classList.add('hidden');
+  if (location.hash.startsWith('#security')) {
+    history.replaceState(null, '', location.pathname + location.search);
+  }
+}
+$('audit-close').onclick = closeAuditOverlay;
 $('audit-overlay').addEventListener('click', (e) => {
-  if (e.target === $('audit-overlay')) $('audit-overlay').classList.add('hidden');
+  if (e.target === $('audit-overlay')) closeAuditOverlay();
 });
 
 // ---------- Notifications ----------
