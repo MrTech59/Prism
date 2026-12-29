@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from .config import get_settings
 from .db import init_db
 from .routers import audit, auth, chat, conversations, mcp, memory, notifications, projects, schedule, settings, templates, uploads, voice, workspace
-from .services import auditor, scheduler, telegram_bot
+from .services import auditor, discovery, scheduler, telegram_bot
 
 
 @asynccontextmanager
@@ -19,10 +19,12 @@ async def lifespan(app: FastAPI):
     tg_task = telegram_bot.start()
     sch_task = scheduler.start()
     audit_task = auditor.start()
+    disc_task = discovery.start()
     yield
     tg_task.cancel()
     sch_task.cancel()
     audit_task.cancel()
+    disc_task.cancel()
 
 
 app = FastAPI(title="AI Server", version="0.1.0", lifespan=lifespan)
