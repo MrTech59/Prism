@@ -13,6 +13,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -31,6 +32,7 @@ fun ConversationsScreen(
     onOpen: (Int) -> Unit,
     onNewChat: (Int) -> Unit,
     onLibrary: () -> Unit,
+    onDefender: () -> Unit = {},
     onLogout: () -> Unit = {},
     username: String = "",
     darkTheme: Boolean = true,
@@ -101,6 +103,9 @@ fun ConversationsScreen(
                             if (darkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
                             contentDescription = "Toggle theme",
                         )
+                    }
+                    IconButton(onClick = onDefender) {
+                        Icon(Icons.Default.VerifiedUser, contentDescription = "Prism Defender")
                     }
                     IconButton(onClick = { showServerSettings = true }) {
                         Icon(Icons.Default.Settings, contentDescription = "Server settings")

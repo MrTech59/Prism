@@ -189,6 +189,18 @@ CREATE TABLE IF NOT EXISTS auth_tokens (
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+CREATE TABLE IF NOT EXISTS login_requests (
+    id TEXT PRIMARY KEY,
+    secret_hash TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'approved', 'denied', 'delivered')),
+    approver_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    session_token TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    expires_at TEXT NOT NULL,
+    decided_at TEXT
+);
+
 CREATE TABLE IF NOT EXISTS pairing_codes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     code_hash TEXT NOT NULL UNIQUE,

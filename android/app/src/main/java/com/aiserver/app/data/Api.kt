@@ -76,6 +76,17 @@ object Api {
                 .post(json.encodeToString(PairIn(code)).toRequestBody(JSON))
                 .build()))
 
+    suspend fun listLoginRequests(): LoginRequestsResponse =
+        decode(execute(authed("/auth/login-requests/pending").get().build()))
+
+    suspend fun approveLoginRequest(id: String) {
+        execute(authed("/auth/login-requests/$id/approve").post("{}".toRequestBody(JSON)).build())
+    }
+
+    suspend fun denyLoginRequest(id: String) {
+        execute(authed("/auth/login-requests/$id/deny").post("{}".toRequestBody(JSON)).build())
+    }
+
     suspend fun me(): AuthUser =
         decode<MeResponse>(execute(authed("/auth/me").get().build())).user
 
