@@ -228,7 +228,7 @@ fun LoginScreen(prefs: android.content.SharedPreferences, onLogin: () -> Unit) {
                 }
             }
         }
-        if (searching || foundServers.isNotEmpty()) {
+        if (searching || foundServers.isNotEmpty() || searchMsg != null) {
             Spacer(Modifier.height(12.dp))
             DiscoveryPanel(
                 searching = searching,
