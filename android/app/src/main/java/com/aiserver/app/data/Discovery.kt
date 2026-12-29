@@ -16,9 +16,18 @@ object Discovery {
     private const val PORT = 47819
     private val json = Json { ignoreUnknownKeys = true }
 
-    /** Broadcast a discovery probe; returns candidate base URLs ("https://<ip>"). */
-    suspend fun find(timeoutMs: Long = 3500): List<String> = withContext(Dispatchers.IO) {
+    /**
+     * Broadcast a discovery probe; returns candidate base URLs.
+     * [secure] selects https:// (true) or http:// (false); [onServer] is
+     * invoked on the IO thread for each newly found server.
+     */
+    suspend fun find(
+        timeoutMs: Long = 3500,
+        secure: Boolean = true,
+        onServer: (String) -> Unit = {},
+    ): List<String> = withContext(Dispatchers.IO) {
         val results = linkedSetOf<String>()
+        val scheme = if (secure) "https" else "http"
         DatagramSocket().use { sock ->
             sock.soTimeout = 400
             sock.broadcast = true
@@ -41,7 +50,8 @@ object Discovery {
                     val obj = json.parseToJsonElement(text).jsonObject
                     if (obj["product"]?.jsonPrimitive?.content != "prism") continue
                     obj["ips"]?.jsonArray?.forEach { el ->
-                        results += "https://${el.jsonPrimitive.content}"
+                        val url = "$scheme://${el.jsonPrimitive.content}"
+                        if (results.add(url)) onServer(url)
                     }
                 } catch (_: SocketTimeoutException) {
                     // keep listening until deadline

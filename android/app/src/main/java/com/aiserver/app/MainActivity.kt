@@ -4,6 +4,14 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -16,6 +24,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -154,6 +163,8 @@ fun LoginScreen(prefs: android.content.SharedPreferences, onLogin: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     var searchMsg by remember { mutableStateOf<String?>(null) }
+    var useHttps by remember { mutableStateOf(true) }
+    var foundServers by remember { mutableStateOf(listOf<String>()) }
     val scope = rememberCoroutineScope()
 
     Column(
@@ -190,13 +201,13 @@ fun LoginScreen(prefs: android.content.SharedPreferences, onLogin: () -> Unit) {
                 onClick = {
                     searching = true
                     searchMsg = null
+                    foundServers = emptyList()
                     scope.launch {
                         try {
-                            val found = Discovery.find()
-                            if (found.isNotEmpty()) {
-                                url = found.first()
-                                searchMsg = "Found: ${found.joinToString()}"
-                            } else {
+                            Discovery.find(secure = useHttps) { u ->
+                                foundServers = foundServers + u
+                            }
+                            if (foundServers.isEmpty()) {
                                 searchMsg = "No Prism server found on this network"
                             }
                         } catch (e: Exception) {
@@ -217,11 +228,23 @@ fun LoginScreen(prefs: android.content.SharedPreferences, onLogin: () -> Unit) {
                 }
             }
         }
+        if (searching || foundServers.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            DiscoveryPanel(
+                searching = searching,
+                servers = foundServers,
+                useHttps = useHttps,
+                onUseHttpsChange = { useHttps = it },
+                onPick = {
+                    url = it
+                    searchMsg = null
+                },
+            )
+        }
         searchMsg?.let {
             Spacer(Modifier.height(4.dp))
             Text(it, style = MaterialTheme.typography.bodySmall,
-                color = if (it.startsWith("Found")) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.error)
+                color = MaterialTheme.colorScheme.error)
         }
         Spacer(Modifier.height(12.dp))
 
@@ -338,5 +361,88 @@ fun LoginScreen(prefs: android.content.SharedPreferences, onLogin: () -> Unit) {
             Spacer(Modifier.height(8.dp))
             Text(it, color = MaterialTheme.colorScheme.error)
         }
+    }
+}
+
+@Composable
+private fun DiscoveryPanel(
+    searching: Boolean,
+    servers: List<String>,
+    useHttps: Boolean,
+    onUseHttpsChange: (Boolean) -> Unit,
+    onPick: (String) -> Unit,
+) {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            RadarSearch(active = searching)
+            if (searching) {
+                Text("Searching for Prism servers…", style = MaterialTheme.typography.bodySmall)
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Use HTTPS", style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.width(8.dp))
+                Switch(
+                    checked = useHttps,
+                    onCheckedChange = onUseHttpsChange,
+                    enabled = !searching,
+                )
+            }
+            if (servers.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                servers.forEach { server ->
+                    Text(
+                        server,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onPick(server) }
+                            .padding(vertical = 6.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RadarSearch(active: Boolean) {
+    val accent = MaterialTheme.colorScheme.primary
+    Box(Modifier.size(120.dp), contentAlignment = Alignment.Center) {
+        if (active) {
+            val transition = rememberInfiniteTransition(label = "radar")
+            repeat(3) { i ->
+                val phase by transition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 1800, delayMillis = i * 600, easing = LinearEasing),
+                        repeatMode = RepeatMode.Restart,
+                    ),
+                    label = "ring$i",
+                )
+                Canvas(Modifier.fillMaxSize()) {
+                    drawCircle(
+                        color = accent.copy(alpha = (1f - phase) * 0.8f),
+                        radius = (size.minDimension / 2) * phase,
+                        style = Stroke(width = 3.dp.toPx()),
+                    )
+                }
+            }
+        }
+        Icon(
+            Icons.Default.AutoAwesome,
+            contentDescription = null,
+            tint = accent,
+            modifier = Modifier.size(40.dp),
+        )
     }
 }
