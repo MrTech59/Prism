@@ -23,7 +23,7 @@ object Api {
         .readTimeout(300, TimeUnit.SECONDS)
         .build()
 
-    @Volatile var baseUrl: String = "http://10.0.2.2:8080"
+    @Volatile var baseUrl: String = "https://192.168.3.178"
     @Volatile var token: String = ""
 
     @Volatile private var activeCall: okhttp3.Call? = null
