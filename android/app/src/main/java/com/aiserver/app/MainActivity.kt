@@ -123,6 +123,8 @@ fun AIApp(
                 onNewChat = { id -> nav.navigate("chat/$id") { popUpTo("conversations") } },
                 onLibrary = { nav.navigate("library") },
                 onDefender = { nav.navigate("defender") },
+                onAlerts = { nav.navigate("alerts") },
+                onSettings = { nav.navigate("settings") },
                 darkTheme = darkTheme,
                 onToggleTheme = onToggleTheme,
                 onLogout = {
@@ -154,6 +156,15 @@ fun AIApp(
         }
         composable("defender") {
             com.aiserver.app.ui.DefenderScreen(onBack = { nav.popBackStack() })
+        }
+        composable("alerts") {
+            com.aiserver.app.ui.AlertsScreen(
+                onBack = { nav.popBackStack() },
+                onOpen = { id -> nav.navigate("chat/$id") },
+            )
+        }
+        composable("settings") {
+            com.aiserver.app.ui.SettingsScreen(onBack = { nav.popBackStack() })
         }
         composable("library_pick") {
             com.aiserver.app.ui.LibraryScreen(pickMode = true, onBack = { nav.popBackStack() })

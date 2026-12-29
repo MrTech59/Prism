@@ -23,7 +23,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.aiserver.app.data.Api
 import com.aiserver.app.data.Conversation
-import com.aiserver.app.data.NotificationItem
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -34,16 +33,15 @@ fun ConversationsScreen(
     onNewChat: (Int) -> Unit,
     onLibrary: () -> Unit,
     onDefender: () -> Unit = {},
+    onAlerts: () -> Unit = {},
+    onSettings: () -> Unit = {},
     onLogout: () -> Unit = {},
     username: String = "",
     darkTheme: Boolean = true,
     onToggleTheme: () -> Unit = {},
 ) {
     var convs by remember { mutableStateOf<List<Conversation>>(emptyList()) }
-    var showServerSettings by remember { mutableStateOf(false) }
-    var notifications by remember { mutableStateOf<List<NotificationItem>>(emptyList()) }
     var unreadCount by remember { mutableStateOf(0) }
-    var showNotifications by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     fun refresh() {
@@ -54,9 +52,7 @@ fun ConversationsScreen(
     fun refreshNotifications() {
         scope.launch {
             try {
-                val n = Api.listNotifications()
-                notifications = n.items
-                unreadCount = n.unread
+                unreadCount = Api.listNotifications().unread
             } catch (_: Exception) { }
         }
     }
@@ -121,7 +117,7 @@ fun ConversationsScreen(
                 )
                 NavigationBarItem(
                     selected = false,
-                    onClick = { showNotifications = true; refreshNotifications() },
+                    onClick = onAlerts,
                     icon = {
                         BadgedBox(
                             badge = {
@@ -135,7 +131,7 @@ fun ConversationsScreen(
                 )
                 NavigationBarItem(
                     selected = false,
-                    onClick = { showServerSettings = true },
+                    onClick = onSettings,
                     icon = { Icon(Icons.Default.Settings, contentDescription = null) },
                     label = { Text("Settings") },
                 )
@@ -179,71 +175,4 @@ fun ConversationsScreen(
         }
     }
 
-    if (showServerSettings) {
-        ServerSettingsDialog(onDismiss = { showServerSettings = false })
-    }
-
-    if (showNotifications) {
-        AlertDialog(
-            onDismissRequest = { showNotifications = false },
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Notifications")
-                    Spacer(Modifier.weight(1f))
-                    TextButton(onClick = {
-                        scope.launch {
-                            try { Api.markAllNotificationsRead() } catch (_: Exception) { }
-                            refreshNotifications()
-                        }
-                    }) { Text("Mark all read") }
-                }
-            },
-            text = {
-                if (notifications.isEmpty()) {
-                    Text("No notifications", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                        items(notifications, key = { it.id }) { n ->
-                            Column(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clickable(enabled = n.conversation_id != null) {
-                                        scope.launch {
-                                            try { Api.markNotificationRead(n.id) } catch (_: Exception) { }
-                                            n.conversation_id?.let(onOpen)
-                                            showNotifications = false
-                                            refreshNotifications()
-                                        }
-                                    }
-                                    .padding(vertical = 8.dp),
-                            ) {
-                                Text(
-                                    n.title,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = if (n.read == 0) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal,
-                                )
-                                if (n.body.isNotBlank()) {
-                                    Text(
-                                        n.body,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 3,
-                                    )
-                                }
-                                Text(
-                                    n.created_at.take(16),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            HorizontalDivider()
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showNotifications = false }) { Text("Close") }
-            },
-        )
-    }
 }
