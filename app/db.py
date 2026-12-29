@@ -208,6 +208,15 @@ CREATE TABLE IF NOT EXISTS registration_invites (
     revoked_at TEXT
 );
 
+CREATE TABLE IF NOT EXISTS pairing_codes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code_hash TEXT NOT NULL UNIQUE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    expires_at TEXT NOT NULL,
+    used_at TEXT
+);
+
 CREATE TABLE IF NOT EXISTS token_usage (
     day TEXT NOT NULL,
     user_id INTEGER NOT NULL DEFAULT -1,

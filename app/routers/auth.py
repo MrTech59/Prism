@@ -11,13 +11,16 @@ regardless of mode. Existing deployments that set the legacy
 ``auth_registration_open`` ("1"/"0") setting keep working.
 """
 
+import json
 import math
 import re
 import secrets
 import sqlite3
 import time
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+import qrcode
+import qrcode.image.svg
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from ..auth import (
@@ -242,6 +245,73 @@ def logout(request: Request, user: dict = Depends(current_user)):
         with get_db() as conn:
             conn.execute("DELETE FROM auth_tokens WHERE token_hash = ?", (hash_token(tok),))
     return {"ok": True}
+
+
+# ---------- QR device pairing ----------
+
+_PAIR_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0/O/1/I/L
+_PAIR_TTL_MINUTES = 10
+
+
+def _new_pair_code() -> str:
+    raw = "".join(secrets.choice(_PAIR_CHARS) for _ in range(8))
+    return f"{raw[:4]}-{raw[4:]}"
+
+
+def _pair_base_url(request: Request) -> str:
+    configured = (get_app_setting("audit_public_url") or "").strip().rstrip("/")
+    if configured:
+        return configured
+    return str(request.base_url).rstrip("/")
+
+
+@router.get("/pair-qr")
+def pair_qr(request: Request, user: dict = Depends(current_user)):
+    """SVG QR encoding {url, one-time pairing code} for the Android app."""
+    if user.get("id") is None:
+        raise HTTPException(status_code=400,
+                            detail="Pairing requires a user account (not the legacy admin token)")
+    code = _new_pair_code()
+    with get_db() as conn:
+        conn.execute(
+            "INSERT INTO pairing_codes (code_hash, user_id, expires_at) "
+            "VALUES (?, ?, datetime('now', ?))",
+            (hash_token(code), user["id"], f"+{_PAIR_TTL_MINUTES} minutes"),
+        )
+    payload = json.dumps({
+        "type": "prism-pair", "v": 1,
+        "url": _pair_base_url(request), "code": code,
+    }, separators=(",", ":"))
+    qr = qrcode.QRCode(border=2, box_size=8, error_correction=qrcode.constants.ERROR_CORRECT_M)
+    qr.add_data(payload)
+    qr.make(fit=True)
+    img = qr.make_image(image_factory=qrcode.image.svg.SvgPathImage)
+    return Response(content=img.to_string(), media_type="image/svg+xml",
+                    headers={"Cache-Control": "no-store"})
+
+
+class PairIn(BaseModel):
+    code: str = Field(min_length=4, max_length=32)
+
+
+@router.post("/pair")
+def pair(body: PairIn):
+    """Exchange a one-time QR pairing code for a session token."""
+    code = body.code.strip().upper()
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT pc.id, pc.user_id, u.username, u.role FROM pairing_codes pc "
+            "JOIN users u ON u.id = pc.user_id "
+            "WHERE pc.code_hash = ? AND pc.used_at IS NULL "
+            "AND pc.expires_at > datetime('now')",
+            (hash_token(code),),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=403, detail="Invalid or expired pairing code")
+        conn.execute("UPDATE pairing_codes SET used_at = datetime('now') WHERE id = ?",
+                     (row["id"],))
+    return {"ok": True, "token": _issue_token(row["user_id"]),
+            "user": {"id": row["user_id"], "username": row["username"], "role": row["role"]}}
 
 
 # ---------- session lifecycle ----------

@@ -213,7 +213,12 @@
   .msg-action:hover { color: var(--text); background: #333; }
   .msg-action svg { width: 13px; height: 13px; }
 
-  #edit-overlay, #pw-overlay, #resetpw-overlay, #newuser-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); display: flex; align-items: center; justify-content: center; z-index: 18; }
+  #edit-overlay, #pw-overlay, #resetpw-overlay, #newuser-overlay, #pair-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); display: flex; align-items: center; justify-content: center; z-index: 18; }
+  #pair-box { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 20px; width: min(340px, 92vw); text-align: center; }
+  #pair-box h3 { font-size: 15px; margin-bottom: 6px; }
+  #pair-box img { width: 260px; height: 260px; image-rendering: pixelated; margin: 10px 0; background: #fff; border-radius: 8px; padding: 8px; }
+  #pair-box .hint { font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+  #pair-close { padding: 7px 16px; border-radius: 8px; border: none; cursor: pointer; font-weight: 600; background: #2a2a2a; color: var(--text); }
   #edit-box { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 20px; width: min(560px, 92vw); }
   #edit-box h3 { font-size: 15px; margin-bottom: 12px; }
   #edit-text { width: 100%; background: #2a2a2a; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-family: inherit; font-size: 14px; resize: vertical; min-height: 90px; }
@@ -291,7 +296,7 @@
   .msg { animation: msgIn .25s ease-out; }
   @keyframes overlayIn { from { opacity: 0; } to { opacity: 1; } }
   @keyframes popIn { from { opacity: 0; transform: translateY(10px) scale(.97); } to { opacity: 1; transform: none; } }
-  #lib-overlay, #settings-overlay, #edit-overlay, #pw-overlay, #resetpw-overlay, #newuser-overlay { animation: overlayIn .15s ease-out; }
+  #lib-overlay, #settings-overlay, #edit-overlay, #pw-overlay, #resetpw-overlay, #newuser-overlay, #pair-overlay { animation: overlayIn .15s ease-out; }
   #lib-box, #settings-box, #edit-box, #login-box { animation: popIn .18s ease-out; }
   @keyframes caret { 50% { opacity: 0; } }
   .msg.streaming .bubble::after {
@@ -696,6 +701,15 @@
   </div>
 </div>
 
+<div id="pair-overlay" class="hidden">
+  <div id="pair-box">
+    <h3>Pair Android app</h3>
+    <div class="hint">Open Prism on your phone → scan with the 🔍 search panel's QR option. Code expires in 10 minutes.</div>
+    <img alt="Prism pairing QR">
+    <div><button id="pair-close">Close</button></div>
+  </div>
+</div>
+
 <div id="newuser-overlay" class="hidden">
   <div id="edit-box" style="width:min(380px,92vw)">
     <h3>New user</h3>
@@ -761,6 +775,7 @@
     <button class="icon" id="notif-btn" title="Notifications">🔔<span id="notif-badge" class="hidden"></span></button>
     <button class="icon" id="audit-btn" title="Security auditor">🛡</button>
     <button class="icon" id="settings-btn" title="Settings"><svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3"/><path d="M14 2v4M8 10v4M16 18v4"/></svg> Settings</button>
+    <button class="icon" id="pair-btn" title="Pair Android app">📱</button>
     <button class="icon" id="logout-btn" title="Sign out">⏻</button>
     <span id="conn-status">Not connected</span>
     <div id="notif-panel">
@@ -999,6 +1014,27 @@ $('logout-btn').onclick = async () => {
   localStorage.removeItem('ai_token');
   localStorage.removeItem('ai_user');
   showLogin();
+};
+
+// ---------- QR device pairing ----------
+$('pair-btn').onclick = async () => {
+  const box = $('pair-box');
+  // fetch with auth header -> blob, since <img> can't send Bearer
+  try {
+    const r = await fetch('/auth/pair-qr?_=' + Date.now(), {
+      headers: { 'Authorization': `Bearer ${state.token}` },
+    });
+    if (!r.ok) throw new Error('QR failed: ' + r.status);
+    const url = URL.createObjectURL(await r.blob());
+    box.querySelector('img').src = url;
+  } catch (e) {
+    box.querySelector('.hint').textContent = e.message;
+  }
+  $('pair-overlay').classList.remove('hidden');
+};
+$('pair-overlay').onclick = (e) => {
+  if (e.target.id === 'pair-overlay' || e.target.id === 'pair-close')
+    $('pair-overlay').classList.add('hidden');
 };
 
 // ---------- Admin password reset ----------

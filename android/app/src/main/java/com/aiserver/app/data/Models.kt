@@ -96,6 +96,9 @@ data class AvailableModels(
 data class CredentialsIn(val username: String, val password: String)
 
 @Serializable
+data class PairIn(val code: String)
+
+@Serializable
 data class AuthUser(
     val id: Int? = null,
     val username: String = "",
