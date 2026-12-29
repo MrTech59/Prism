@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -89,26 +90,11 @@ fun ConversationsScreen(
                     }
                 },
                 actions = {
-                    BadgedBox(
-                        badge = {
-                            if (unreadCount > 0) Badge { Text("$unreadCount") }
-                        },
-                    ) {
-                        IconButton(onClick = { showNotifications = true; refreshNotifications() }) {
-                            Icon(Icons.Default.Notifications, contentDescription = "Notifications")
-                        }
-                    }
                     IconButton(onClick = onToggleTheme) {
                         Icon(
                             if (darkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
                             contentDescription = "Toggle theme",
                         )
-                    }
-                    IconButton(onClick = onDefender) {
-                        Icon(Icons.Default.VerifiedUser, contentDescription = "Prism Defender")
-                    }
-                    IconButton(onClick = { showServerSettings = true }) {
-                        Icon(Icons.Default.Settings, contentDescription = "Server settings")
                     }
                     IconButton(onClick = onLibrary) {
                         Icon(Icons.Default.Folder, contentDescription = "Attachment library")
@@ -118,6 +104,42 @@ fun ConversationsScreen(
                     }
                 },
             )
+        },
+        bottomBar = {
+            NavigationBar {
+                NavigationBarItem(
+                    selected = true,
+                    onClick = { },
+                    icon = { Icon(Icons.Default.Chat, contentDescription = null) },
+                    label = { Text("Chats") },
+                )
+                NavigationBarItem(
+                    selected = false,
+                    onClick = onDefender,
+                    icon = { Icon(Icons.Default.VerifiedUser, contentDescription = null) },
+                    label = { Text("Defender") },
+                )
+                NavigationBarItem(
+                    selected = false,
+                    onClick = { showNotifications = true; refreshNotifications() },
+                    icon = {
+                        BadgedBox(
+                            badge = {
+                                if (unreadCount > 0) Badge { Text("$unreadCount") }
+                            },
+                        ) {
+                            Icon(Icons.Default.Notifications, contentDescription = null)
+                        }
+                    },
+                    label = { Text("Alerts") },
+                )
+                NavigationBarItem(
+                    selected = false,
+                    onClick = { showServerSettings = true },
+                    icon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                    label = { Text("Settings") },
+                )
+            }
         },
         floatingActionButton = {
             FloatingActionButton(onClick = {
