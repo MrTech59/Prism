@@ -20,6 +20,14 @@ Self-hosted ChatGPT-style backend + web dashboard. FastAPI proxies to [NVIDIA NI
 - **Telegram bot** — notifications when agent tasks finish, plus `/status`, `/tasks`, and chat commands; scheduled tasks (daily/interval) push results to Telegram
 - **Voice** — speech-to-text input and Piper TTS read-aloud replies
 - **Auth** — multi-user accounts (register/login, per-user data isolation) plus a server-token fallback for admins (`API_TOKEN` env var, changeable in Settings → Advanced)
+- **QR device pairing** — scan a QR from the app to sign in without typing URL/credentials; admins can pair a device to any account from Settings → Users
+- **QR login approval (Prism Defender)** — Steam Guard-style web sign-in: the login page shows a QR, you approve it in the Android app's Defender screen, and the browser session is issued — no password on shared machines
+- **Android app** — full companion: streaming chat, voice in/out, attachments & vision, notifications with unread badges, bottom taskbar (Chats · Defender · Alerts · Settings), LAN auto-discovery, QR pairing, share-to-Prism
+- **Document search (RAG)** — uploaded PDFs/docs embedded locally (bge-small) with hybrid vector + FTS5 keyword search; per-chat toggle and an index manager (reindex/remove) in Settings → Memory
+- **Prompt personas** — reusable system prompts assigned per conversation (global or private)
+- **Export & usage** — download any conversation as Markdown; token spend tracked globally and per-chat
+- **In-app notifications** — scheduled-task results, auditor alerts, and deep links into the result conversation
+- **Full-text search** — search message content across all conversations
 - **Dashboard** — single-page chat UI served at `/` (no build step)
 
 ## Models (configured via env)
@@ -187,3 +195,6 @@ sample-files/homebrew-recipes.pdf
 - [x] Auditor: custom Semgrep rules and per-repo rule packs (global rules in Auditor config + per-repo YAML)
 - [x] Auditor: GitHub webhook auto-registration — one-click from the repo card (push/release events, HMAC secret auto-generated)
 - [x] Auditor: SARIF export — `GET /audit/repos/{id}/sarif` returns SARIF 2.1.0 for CI dashboards/code scanning
+- [x] QR device pairing — app scans a QR to sign in; admins pair devices to any user
+- [x] QR login approval — web "sign in with QR" approved via the Android app's Prism Defender screen
+- [x] Android app polish — bottom taskbar, full-page Alerts/Settings/Defender, notifications, LAN auto-discovery
