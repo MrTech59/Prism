@@ -116,37 +116,32 @@ fun AIApp(
         return
     }
 
+    // Tab switching: pop to an existing destination when possible so screens
+    // aren't recreated; otherwise push. No saveState/restoreState serialization.
+    fun switchTab(route: String) {
+        val exists = runCatching { nav.getBackStackEntry(route) }.isSuccess
+        if (exists) {
+            nav.popBackStack(route, inclusive = false)
+        } else {
+            nav.navigate(route) { launchSingleTop = true }
+        }
+    }
+
     val tabs = com.aiserver.app.ui.TabActions(
-        chats = {
-            nav.navigate("conversations") {
-                popUpTo("conversations") { inclusive = true }
-                launchSingleTop = true
-            }
-        },
-        defender = {
-            nav.navigate("defender") {
-                popUpTo("conversations") { saveState = true }
-                launchSingleTop = true
-                restoreState = true
-            }
-        },
-        alerts = {
-            nav.navigate("alerts") {
-                popUpTo("conversations") { saveState = true }
-                launchSingleTop = true
-                restoreState = true
-            }
-        },
-        settings = {
-            nav.navigate("settings") {
-                popUpTo("conversations") { saveState = true }
-                launchSingleTop = true
-                restoreState = true
-            }
-        },
+        chats = { switchTab("conversations") },
+        defender = { switchTab("defender") },
+        alerts = { switchTab("alerts") },
+        settings = { switchTab("settings") },
     )
 
-    NavHost(navController = nav, startDestination = "conversations") {
+    NavHost(
+        navController = nav,
+        startDestination = "conversations",
+        enterTransition = { androidx.compose.animation.EnterTransition.None },
+        exitTransition = { androidx.compose.animation.ExitTransition.None },
+        popEnterTransition = { androidx.compose.animation.EnterTransition.None },
+        popExitTransition = { androidx.compose.animation.ExitTransition.None },
+    ) {
         composable("conversations") {
             ConversationsScreen(
                 onOpen = { id -> nav.navigate("chat/$id") },
