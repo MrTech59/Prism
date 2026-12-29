@@ -32,16 +32,13 @@ fun ConversationsScreen(
     onOpen: (Int) -> Unit,
     onNewChat: (Int) -> Unit,
     onLibrary: () -> Unit,
-    onDefender: () -> Unit = {},
-    onAlerts: () -> Unit = {},
-    onSettings: () -> Unit = {},
+    tabs: TabActions,
     onLogout: () -> Unit = {},
     username: String = "",
     darkTheme: Boolean = true,
     onToggleTheme: () -> Unit = {},
 ) {
     var convs by remember { mutableStateOf<List<Conversation>>(emptyList()) }
-    var unreadCount by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
 
     fun refresh() {
@@ -52,7 +49,7 @@ fun ConversationsScreen(
     fun refreshNotifications() {
         scope.launch {
             try {
-                unreadCount = Api.listNotifications().unread
+                BadgeState.unread = Api.listNotifications().unread
             } catch (_: Exception) { }
         }
     }
@@ -101,42 +98,7 @@ fun ConversationsScreen(
                 },
             )
         },
-        bottomBar = {
-            NavigationBar {
-                NavigationBarItem(
-                    selected = true,
-                    onClick = { },
-                    icon = { Icon(Icons.Default.Chat, contentDescription = null) },
-                    label = { Text("Chats") },
-                )
-                NavigationBarItem(
-                    selected = false,
-                    onClick = onDefender,
-                    icon = { Icon(Icons.Default.VerifiedUser, contentDescription = null) },
-                    label = { Text("Defender") },
-                )
-                NavigationBarItem(
-                    selected = false,
-                    onClick = onAlerts,
-                    icon = {
-                        BadgedBox(
-                            badge = {
-                                if (unreadCount > 0) Badge { Text("$unreadCount") }
-                            },
-                        ) {
-                            Icon(Icons.Default.Notifications, contentDescription = null)
-                        }
-                    },
-                    label = { Text("Alerts") },
-                )
-                NavigationBarItem(
-                    selected = false,
-                    onClick = onSettings,
-                    icon = { Icon(Icons.Default.Settings, contentDescription = null) },
-                    label = { Text("Settings") },
-                )
-            }
-        },
+        bottomBar = { PrismBottomBar("chats", tabs) },
         floatingActionButton = {
             FloatingActionButton(onClick = {
                 scope.launch {
