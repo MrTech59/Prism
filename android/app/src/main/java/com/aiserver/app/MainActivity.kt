@@ -18,6 +18,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -37,9 +38,13 @@ import com.aiserver.app.data.Api
 import com.aiserver.app.data.Discovery
 import com.aiserver.app.data.ShareBus
 import com.aiserver.app.ui.ChatScreen
+import com.aiserver.app.ui.QrScannerDialog
 import com.aiserver.app.ui.ConversationsScreen
 import com.aiserver.app.ui.LibraryScreen
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -165,6 +170,7 @@ fun LoginScreen(prefs: android.content.SharedPreferences, onLogin: () -> Unit) {
     var searchMsg by remember { mutableStateOf<String?>(null) }
     var useHttps by remember { mutableStateOf(true) }
     var foundServers by remember { mutableStateOf(listOf<String>()) }
+    var showQrScan by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     Column(
@@ -245,6 +251,16 @@ fun LoginScreen(prefs: android.content.SharedPreferences, onLogin: () -> Unit) {
             Spacer(Modifier.height(4.dp))
             Text(it, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error)
+        }
+        Spacer(Modifier.height(8.dp))
+        TextButton(onClick = { showQrScan = true }, enabled = !busy) {
+            Icon(
+                Icons.Default.QrCodeScanner,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text("Scan pairing QR")
         }
         Spacer(Modifier.height(12.dp))
 
@@ -361,6 +377,42 @@ fun LoginScreen(prefs: android.content.SharedPreferences, onLogin: () -> Unit) {
             Spacer(Modifier.height(8.dp))
             Text(it, color = MaterialTheme.colorScheme.error)
         }
+    }
+
+    if (showQrScan) {
+        QrScannerDialog(
+            onResult = { text ->
+                showQrScan = false
+                scope.launch {
+                    busy = true
+                    error = null
+                    try {
+                        val obj = Json.parseToJsonElement(text).jsonObject
+                        if (obj["type"]?.jsonPrimitive?.content != "prism-pair") {
+                            throw Exception("Not a Prism pairing code")
+                        }
+                        val purl = obj["url"]?.jsonPrimitive?.content
+                            ?: throw Exception("Pairing code missing URL")
+                        val pcode = obj["code"]?.jsonPrimitive?.content
+                            ?: throw Exception("Pairing code missing code")
+                        Api.baseUrl = purl.trim().trimEnd('/')
+                        val r = Api.pair(pcode)
+                        Api.token = r.token
+                        prefs.edit()
+                            .putString("api_token", Api.token)
+                            .putString("base_url", Api.baseUrl)
+                            .putString("username", r.user.username)
+                            .apply()
+                        onLogin()
+                    } catch (e: Exception) {
+                        error = "Pairing failed: ${e.message}"
+                    } finally {
+                        busy = false
+                    }
+                }
+            },
+            onDismiss = { showQrScan = false },
+        )
     }
 }
 

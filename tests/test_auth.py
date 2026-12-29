@@ -26,7 +26,7 @@ from app.main import app  # noqa: E402
 
 TABLES = ("conversations", "projects", "memories", "scheduled_tasks",
           "attachments", "users", "auth_tokens",
-          "audit_fixes", "audit_findings", "audit_jobs", "audit_repos")
+          "audit_fixes", "audit_findings", "audit_jobs", "audit_repos", "pairing_codes")
 
 
 def _clean():
@@ -393,3 +393,37 @@ def test_available_models_filters_dead(monkeypatch):
             assert body["dead_models"] == ["dead/model"]
     finally:
         set_app_setting("nim_dead_models", "[]")
+
+
+def test_qr_pairing_flow():
+    _clean()
+    with _client() as c:
+        d = _register(c, "pairuser")
+        uid = d["user"]["id"]
+
+        # QR endpoint requires auth and returns SVG
+        assert c.get("/auth/pair-qr").status_code == 401
+        r = c.get("/auth/pair-qr", headers=_h(d["token"]))
+        assert r.status_code == 200
+        assert "svg" in r.headers["content-type"]
+        assert r.text.lstrip().startswith("<")
+
+        # seed a known code directly (QR payload itself isn't readable)
+        import hashlib
+        with get_db() as conn:
+            conn.execute(
+                "INSERT INTO pairing_codes (code_hash, user_id, expires_at) "
+                "VALUES (?, ?, datetime('now', '+5 minutes'))",
+                (hashlib.sha256(b"ABCD-2345").hexdigest(), uid),
+            )
+
+        # bad code rejected
+        assert c.post("/auth/pair", json={"code": "WRONG-9999"}).status_code == 403
+        # good code exchanges for a working session token (case-insensitive)
+        r = c.post("/auth/pair", json={"code": "abcd-2345"})
+        assert r.status_code == 200, r.text
+        tok = r.json()["token"]
+        assert r.json()["user"]["username"] == "pairuser"
+        assert c.get("/auth/me", headers=_h(tok)).json()["user"]["username"] == "pairuser"
+        # single-use
+        assert c.post("/auth/pair", json={"code": "ABCD-2345"}).status_code == 403

@@ -12,6 +12,7 @@ import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import com.aiserver.app.data.PairIn
 import com.aiserver.app.data.RegenRequest
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -67,6 +68,12 @@ object Api {
         decode(execute(
             Request.Builder().url(url("/auth/register"))
                 .post(json.encodeToString(CredentialsIn(username, password)).toRequestBody(JSON))
+                .build()))
+
+    suspend fun pair(code: String): AuthResponse =
+        decode(execute(
+            Request.Builder().url(url("/auth/pair"))
+                .post(json.encodeToString(PairIn(code)).toRequestBody(JSON))
                 .build()))
 
     suspend fun me(): AuthUser =
