@@ -116,15 +116,43 @@ fun AIApp(
         return
     }
 
+    val tabs = com.aiserver.app.ui.TabActions(
+        chats = {
+            nav.navigate("conversations") {
+                popUpTo("conversations") { inclusive = true }
+                launchSingleTop = true
+            }
+        },
+        defender = {
+            nav.navigate("defender") {
+                popUpTo("conversations") { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+        },
+        alerts = {
+            nav.navigate("alerts") {
+                popUpTo("conversations") { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+        },
+        settings = {
+            nav.navigate("settings") {
+                popUpTo("conversations") { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+        },
+    )
+
     NavHost(navController = nav, startDestination = "conversations") {
         composable("conversations") {
             ConversationsScreen(
                 onOpen = { id -> nav.navigate("chat/$id") },
                 onNewChat = { id -> nav.navigate("chat/$id") { popUpTo("conversations") } },
                 onLibrary = { nav.navigate("library") },
-                onDefender = { nav.navigate("defender") },
-                onAlerts = { nav.navigate("alerts") },
-                onSettings = { nav.navigate("settings") },
+                tabs = tabs,
                 darkTheme = darkTheme,
                 onToggleTheme = onToggleTheme,
                 onLogout = {
@@ -155,16 +183,17 @@ fun AIApp(
             com.aiserver.app.ui.LibraryScreen(pickMode = false, onBack = { nav.popBackStack() })
         }
         composable("defender") {
-            com.aiserver.app.ui.DefenderScreen(onBack = { nav.popBackStack() })
+            com.aiserver.app.ui.DefenderScreen(onBack = { nav.popBackStack() }, tabs = tabs)
         }
         composable("alerts") {
             com.aiserver.app.ui.AlertsScreen(
                 onBack = { nav.popBackStack() },
                 onOpen = { id -> nav.navigate("chat/$id") },
+                tabs = tabs,
             )
         }
         composable("settings") {
-            com.aiserver.app.ui.SettingsScreen(onBack = { nav.popBackStack() })
+            com.aiserver.app.ui.SettingsScreen(onBack = { nav.popBackStack() }, tabs = tabs)
         }
         composable("library_pick") {
             com.aiserver.app.ui.LibraryScreen(pickMode = true, onBack = { nav.popBackStack() })

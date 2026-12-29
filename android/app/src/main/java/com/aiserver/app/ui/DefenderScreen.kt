@@ -22,7 +22,7 @@ import kotlinx.serialization.json.jsonPrimitive
 /** "Prism Defender": approve or deny web login requests via QR scan or list. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DefenderScreen(onBack: () -> Unit) {
+fun DefenderScreen(onBack: () -> Unit, tabs: TabActions) {
     var requests by remember { mutableStateOf<List<LoginRequestItem>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
@@ -83,6 +83,7 @@ fun DefenderScreen(onBack: () -> Unit) {
                 },
             )
         },
+        bottomBar = { PrismBottomBar("defender", tabs) },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
             Text(

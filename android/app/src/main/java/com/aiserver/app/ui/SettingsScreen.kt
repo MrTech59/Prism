@@ -22,7 +22,7 @@ import kotlinx.coroutines.launch
 /** Full-page server settings (admin): NIM key + model routing. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onBack: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, tabs: TabActions) {
     var loaded by remember { mutableStateOf(false) }
     var keySet by remember { mutableStateOf(false) }
     var apiKey by remember { mutableStateOf("") }
@@ -61,44 +61,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 },
             )
         },
-        bottomBar = {
-            Surface(tonalElevation = 3.dp) {
-                Row(
-                    Modifier.fillMaxWidth().padding(16.dp),
-                    horizontalArrangement = Arrangement.End,
-                ) {
-                    Button(
-                        enabled = loaded && !saving,
-                        onClick = {
-                            scope.launch {
-                                saving = true
-                                error = null
-                                try {
-                                    Api.saveSettings(
-                                        ServerSettingsIn(
-                                            primary_model = primary,
-                                            secondary_model = secondary,
-                                            api_key = apiKey.ifBlank { null },
-                                        )
-                                    )
-                                    if (apiKey.isNotBlank()) {
-                                        keySet = true
-                                        apiKey = ""
-                                    }
-                                    savedTick = true
-                                } catch (e: Exception) {
-                                    error = e.message ?: "Save failed"
-                                } finally {
-                                    saving = false
-                                }
-                            }
-                        },
-                    ) {
-                        Text(if (saving) "Saving…" else if (savedTick) "Saved ✓" else "Save")
-                    }
-                }
-            }
-        },
+        bottomBar = { PrismBottomBar("settings", tabs) },
     ) { padding ->
         Column(
             Modifier
@@ -161,6 +124,38 @@ fun SettingsScreen(onBack: () -> Unit) {
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+
+            Spacer(Modifier.height(20.dp))
+            Button(
+                enabled = loaded && !saving,
+                onClick = {
+                    scope.launch {
+                        saving = true
+                        error = null
+                        try {
+                            Api.saveSettings(
+                                ServerSettingsIn(
+                                    primary_model = primary,
+                                    secondary_model = secondary,
+                                    api_key = apiKey.ifBlank { null },
+                                )
+                            )
+                            if (apiKey.isNotBlank()) {
+                                keySet = true
+                                apiKey = ""
+                            }
+                            savedTick = true
+                        } catch (e: Exception) {
+                            error = e.message ?: "Save failed"
+                        } finally {
+                            saving = false
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(if (saving) "Saving…" else if (savedTick) "Saved ✓" else "Save")
+            }
         }
     }
 }

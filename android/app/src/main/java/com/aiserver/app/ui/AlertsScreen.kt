@@ -19,7 +19,7 @@ import kotlinx.coroutines.launch
 /** Full-page notifications list (replaces the old dialog). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AlertsScreen(onBack: () -> Unit, onOpen: (Int) -> Unit) {
+fun AlertsScreen(onBack: () -> Unit, onOpen: (Int) -> Unit, tabs: TabActions) {
     var notifications by remember { mutableStateOf<List<NotificationItem>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -28,6 +28,7 @@ fun AlertsScreen(onBack: () -> Unit, onOpen: (Int) -> Unit) {
         scope.launch {
             try {
                 notifications = Api.listNotifications().items
+                BadgeState.unread = notifications.count { it.read == 0 }
             } catch (e: Exception) {
                 error = e.message
             }
@@ -55,6 +56,7 @@ fun AlertsScreen(onBack: () -> Unit, onOpen: (Int) -> Unit) {
                 },
             )
         },
+        bottomBar = { PrismBottomBar("alerts", tabs) },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             error?.let {
