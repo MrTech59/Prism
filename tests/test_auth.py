@@ -486,3 +486,23 @@ def test_qr_login_approval_flow():
         p4 = c.post("/auth/login-requests/poll",
                     json={"id": r2["id"], "secret": r2["secret"]}).json()
         assert p4["status"] == "denied"
+
+
+def test_pair_qr_admin_for_other_user():
+    _clean()
+    with _client() as c:
+        admin = _register(c, "rootadmin")
+        user = _register(c, "targetuser")
+        uid2 = user["user"]["id"]
+        atok = admin["token"]
+
+        # self pairing still works
+        assert c.get("/auth/pair-qr", headers=_h(atok)).status_code == 200
+        # admin can pair QR for another user
+        r = c.get(f"/auth/pair-qr?user_id={uid2}", headers=_h(atok))
+        assert r.status_code == 200 and "svg" in r.headers["content-type"]
+        # unknown user -> 404
+        assert c.get("/auth/pair-qr?user_id=99999", headers=_h(atok)).status_code == 404
+        # non-admin cannot target others
+        assert c.get(f"/auth/pair-qr?user_id={uid2}",
+                     headers=_h(user["token"])).status_code == 403

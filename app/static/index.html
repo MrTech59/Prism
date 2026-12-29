@@ -712,8 +712,8 @@
 
 <div id="pair-overlay" class="hidden">
   <div id="pair-box">
-    <h3>Pair Android app</h3>
-    <div class="hint">In the Prism app on your phone, tap "Scan pairing QR" on the sign-in screen. Code expires in 10 minutes.</div>
+    <h3>Pair Android app <span id="pair-who" class="set-hint"></span></h3>
+    <div class="hint"></div>
     <img alt="Prism pairing QR">
     <div><button id="pair-close">Close</button></div>
   </div>
@@ -1066,11 +1066,16 @@ $('logout-btn').onclick = async () => {
 };
 
 // ---------- QR device pairing ----------
-$('pair-btn').onclick = async () => {
+async function openPairQr(userId, label) {
   const box = $('pair-box');
+  $('pair-who').textContent = label ? `for ${label}` : '';
+  box.querySelector('.hint').textContent =
+    `In the Prism app on your phone, tap "Scan pairing QR" on the sign-in screen. Code expires in 10 minutes.` +
+    (label ? ` The device will sign in as ${label}.` : '');
   // fetch with auth header -> blob, since <img> can't send Bearer
   try {
-    const r = await fetch('/auth/pair-qr?_=' + Date.now(), {
+    const qs = userId ? `?user_id=${userId}&_=` : '?_=';
+    const r = await fetch('/auth/pair-qr' + qs + Date.now(), {
       headers: { 'Authorization': `Bearer ${state.token}` },
     });
     if (!r.ok) throw new Error('QR failed: ' + r.status);
@@ -1080,7 +1085,8 @@ $('pair-btn').onclick = async () => {
     box.querySelector('.hint').textContent = e.message;
   }
   $('pair-overlay').classList.remove('hidden');
-};
+}
+$('pair-btn').onclick = () => openPairQr(null);
 $('pair-overlay').onclick = (e) => {
   if (e.target.id === 'pair-overlay' || e.target.id === 'pair-close')
     $('pair-overlay').classList.add('hidden');
@@ -1128,10 +1134,14 @@ async function loadUsers() {
           <span class="set-hint"> ${_esc(u.role)} · joined ${_esc((u.created_at || '').slice(0, 10))}${u.id === state.userId ? ' · you' : ''}</span>
         </span>
         <span style="display:inline-flex;gap:4px;flex-shrink:0">
+          <button class="icon" data-user-pair="${u.id}" data-user-name="${_esc(u.username)}" title="Pair device via QR" style="font-size:13px">📱</button>
           <button class="icon" data-user-pw="${u.id}" data-user-name="${_esc(u.username)}" title="Reset password" style="font-size:13px">🔑</button>
           ${u.id !== state.userId ? `<button class="icon" data-user-del="${u.id}" title="Delete user">✕</button>` : ''}
         </span>
       </div>`).join('');
+    list.querySelectorAll('[data-user-pair]').forEach(b => b.onclick = () => {
+      openPairQr(parseInt(b.dataset.userPair, 10), b.dataset.userName);
+    });
     list.querySelectorAll('[data-user-pw]').forEach(b => b.onclick = () => {
       resetPwUserId = parseInt(b.dataset.userPw, 10);
       $('resetpw-user').textContent = b.dataset.userName;
