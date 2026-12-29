@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ..auth import current_user, conversation_scope, require_auth
 from ..db import get_db
@@ -23,16 +23,17 @@ class ConversationOut(BaseModel):
 
 
 class ConversationUpdate(BaseModel):
-    title: str | None = None
+    title: str | None = Field(default=None, max_length=200)
     template_id: int | None = None  # 0 clears the persona
 
 
 @router.get("/search")
 def search_messages(q: str = "", limit: int = 50, user: dict = Depends(current_user)):
     """Full-text search over message content, scoped to the caller."""
-    q = q.strip()
+    q = q.strip()[:200]
     if len(q) < 2:
         return {"results": []}
+    limit = max(1, min(limit, 200))
     frag, params = conversation_scope(user)
     pat = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
     where = "m.content LIKE ? ESCAPE '\\'"
@@ -74,6 +75,8 @@ def search_messages(q: str = "", limit: int = 50, user: dict = Depends(current_u
 
 @router.get("", response_model=list[ConversationOut])
 def list_conversations(limit: int = 50, offset: int = 0, user: dict = Depends(current_user)):
+    limit = max(1, min(limit, 200))
+    offset = max(0, offset)
     where, params = _scoped(user)
     with get_db() as conn:
         rows = conn.execute(
@@ -129,8 +132,11 @@ def rename_conversation(conversation_id: int, body: ConversationUpdate, user: di
     _require_owner(row, user)
     sets, params = [], []
     if body.title is not None:
+        title = body.title.strip()
+        if not title:
+            raise HTTPException(status_code=400, detail="Title cannot be empty")
         sets.append("title = ?")
-        params.append(body.title)
+        params.append(title)
     if body.template_id is not None:
         tid = None if body.template_id == 0 else body.template_id
         if tid is not None:

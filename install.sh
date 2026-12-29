@@ -29,6 +29,39 @@ say()  { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33mWARN:\033[0m %s\n' "$*"; }
 die()  { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 
+ensure_group() {
+  # ensure_group NAME
+  getent group "$1" >/dev/null 2>&1 || groupadd --system "$1"
+}
+
+ensure_user() {
+  # ensure_user NAME HOME_DIR
+  id -u "$1" >/dev/null 2>&1 || useradd --system --home-dir "$2" --shell /usr/sbin/nologin "$1"
+}
+
+setup_service_accounts() {
+  # Must run as root. Keeps privileged install (here) separate from the
+  # unprivileged accounts the services run as.
+  [ "$(id -u)" = "0" ] || die "setup_service_accounts requires root"
+  ensure_group prism
+  ensure_user prism "$SRC_DIR/data"
+  mkdir -p "$SRC_DIR/data" "$SRC_DIR/backups" "$SRC_DIR/browser_mcp" \
+           "$SRC_DIR/browser_mcp/downloads" "$SRC_DIR/browser_data/home" "$SRC_DIR/browser_data/ms-playwright"
+  # Repository stays root-owned/read-only for service accounts except for
+  # runtime directories that need writes.
+  chown -R prism:prism "$SRC_DIR/data" "$SRC_DIR/backups"
+  chmod 700 "$SRC_DIR/data" "$SRC_DIR/backups"
+  chown prism:prism "$SRC_DIR/browser_mcp"
+  chmod 750 "$SRC_DIR/browser_mcp"
+  [ -f "$SRC_DIR/.env" ] && chown root:prism "$SRC_DIR/.env" && chmod 640 "$SRC_DIR/.env"
+  ensure_group prism
+  ensure_user prism-browser "$SRC_DIR/browser_data/home"
+  usermod -aG prism prism-browser 2>/dev/null || true
+  chown -R prism-browser:prism-browser "$SRC_DIR/browser_data" "$SRC_DIR/browser_mcp/downloads"
+  chmod 700 "$SRC_DIR/browser_data"
+  chmod 750 "$SRC_DIR/browser_mcp/downloads"
+}
+
 # When piped (curl | bash) stdin is the script — read prompts from the
 # terminal instead so they don't eat the rest of the script. Probe by
 # actually opening /dev/tty: -r passes on the device node even when the
@@ -136,7 +169,10 @@ if [ ! -f "$ENV_FILE" ]; then
   if [ -z "$NIM_KEY" ]; then
     warn "No NIM key — chat won't work until you add one in Settings or .env"
   fi
-  ask TOKEN "Dashboard password / API token" "$(head -c 18 /dev/urandom | base64 | tr -dc 'a-zA-Z0-9' | head -c 24)"
+  AUTO_TOKEN="$(head -c 24 /dev/urandom | base64 | tr -dc 'a-zA-Z0-9' | head -c 24)"
+  ask TOKEN "Dashboard password / API token (blank = auto-generate)" ""
+  [ -n "$TOKEN" ] || TOKEN="$AUTO_TOKEN"
+  unset AUTO_TOKEN
   ask TG_ENABLED "Enable Telegram bot notifications? [y/N]" "n"
   TG_TOKEN=""; TG_CHAT=""
   if [ "$TG_ENABLED" = "y" ] || [ "$TG_ENABLED" = "Y" ]; then
@@ -145,19 +181,25 @@ if [ ! -f "$ENV_FILE" ]; then
   fi
 
   cp .env.example "$ENV_FILE"
-  # rewrite the .env with our values
-  python3 - "$ENV_FILE" "$NIM_KEY" "$TOKEN" "$TG_ENABLED" "$TG_TOKEN" "$TG_CHAT" <<'PY'
-import re, sys
-env, nim, token, tg_on, tg_tok, tg_chat = sys.argv[1:7]
+  chmod 600 "$ENV_FILE"
+  # rewrite the .env with our values; secrets go through env vars (not argv)
+  # and the file is created with 0600 permissions from the start.
+  PRISM_ENV_FILE="$ENV_FILE" PRISM_NIM_KEY="$NIM_KEY" PRISM_API_TOKEN="$TOKEN" \
+  PRISM_TG_ENABLED="$TG_ENABLED" PRISM_TG_TOKEN="$TG_TOKEN" PRISM_TG_CHAT="$TG_CHAT" \
+  python3 - <<'PY'
+import os, re
+env = os.environ["PRISM_ENV_FILE"]
 s = open(env).read()
 def setv(text, key, val):
     return re.sub(rf'^{key}=.*$', f'{key}={val}', text, flags=re.M)
-s = setv(s, 'NIM_API_KEY', nim)
-s = setv(s, 'API_TOKEN', token)
-s = setv(s, 'TELEGRAM_ENABLED', 'true' if tg_on.lower() == 'y' else 'false')
-if tg_tok: s = setv(s, 'TELEGRAM_BOT_TOKEN', tg_tok)
-if tg_chat: s = setv(s, 'TELEGRAM_CHAT_ID', tg_chat)
-open(env, 'w').write(s)
+s = setv(s, 'NIM_API_KEY', os.environ.get("PRISM_NIM_KEY", ""))
+s = setv(s, 'API_TOKEN', os.environ.get("PRISM_API_TOKEN", ""))
+s = setv(s, 'TELEGRAM_ENABLED', 'true' if os.environ.get("PRISM_TG_ENABLED", "").lower() == 'y' else 'false')
+if os.environ.get("PRISM_TG_TOKEN"): s = setv(s, 'TELEGRAM_BOT_TOKEN', os.environ["PRISM_TG_TOKEN"])
+if os.environ.get("PRISM_TG_CHAT"): s = setv(s, 'TELEGRAM_CHAT_ID', os.environ["PRISM_TG_CHAT"])
+fd = os.open(env, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+with os.fdopen(fd, 'w') as f:
+    f.write(s)
 PY
   chmod 600 "$ENV_FILE"
   say "Wrote $ENV_FILE"
@@ -191,23 +233,34 @@ PY
 say "Seeding default settings"
 venv/bin/python - <<'PY' || warn "settings seed failed (non-fatal)"
 from app.db import init_db
-from app.settings_store import set_app_setting
+from app.settings_store import get_app_setting, set_app_setting
 init_db()
-set_app_setting("coding_mode", "1")  # exec tools on by default
-print("coding_mode=1")
+# Secure defaults on fresh installs; never overwrite existing admin choices
+# (e.g. on --update).
+defaults = {
+    "coding_mode": "0",
+    "code_exec_backend": "docker",
+    "code_exec_network": "none",
+}
+for key, value in defaults.items():
+    if get_app_setting(key) is None:
+        set_app_setting(key, value)
+print("security defaults seeded")
 PY
 
 # ---------- systemd ----------
 if [ "$USE_SERVICE" = 1 ]; then
   [ "$(id -u)" = "0" ] || die "--service needs root"
+  say "Creating unprivileged service accounts and directories"
+  setup_service_accounts
   say "Installing systemd service"
-  sed -e "s|WorkingDirectory=/opt/ai-server|WorkingDirectory=$SRC_DIR|" \
-      -e "s|EnvironmentFile=/opt/ai-server/.env|EnvironmentFile=$ENV_FILE|" \
-      -e "s|/opt/ai-server/venv|$SRC_DIR/venv|" \
+  sed -e "s|/opt/ai-server|$SRC_DIR|g" \
       systemd/ai-server.service > /etc/systemd/system/prism.service
+  chown root:root /etc/systemd/system/prism.service
+  chmod 644 /etc/systemd/system/prism.service
   systemctl daemon-reload
   systemctl enable --now prism.service
-  say "Service 'prism' enabled and started"
+  say "Service 'prism' enabled and started as user 'prism'"
 else
   say "To run manually:  cd $SRC_DIR && venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8080"
   say "Or reinstall with --service for a systemd unit"
@@ -225,7 +278,7 @@ if [ "$UPDATE_ONLY" != 1 ]; then
   ask ANDROID_SETUP "Set up the Android emulator (agent view + tools)? [y/N]" "n"
   if [ "$ANDROID_SETUP" = "y" ] || [ "$ANDROID_SETUP" = "Y" ]; then
     ask DOCKER_HOST "Docker host for the emulator — 'local' or user@host (SSH)" "local"
-    ask ANDROID_URL "noVNC URL Prism should proxy (e.g. http://192.168.3.137:6080)" ""
+    ask ANDROID_URL "noVNC URL Prism should proxy (e.g. http://docker-host:6080)" ""
     KVM_FLAG=""
     if [ "$DOCKER_HOST" = "local" ]; then
       command -v docker >/dev/null || die "docker not found — install docker or choose a remote host"
@@ -268,42 +321,54 @@ if [ "$UPDATE_ONLY" != 1 ]; then
       # ---- bundled prism-browser MCP ----
       say "Installing Playwright + Chromium for the bundled browser"
       venv/bin/pip install -q playwright
+      mkdir -p "$SRC_DIR/browser_data/ms-playwright"
       if [ "$(id -u)" = "0" ]; then
-        venv/bin/playwright install --with-deps chromium || venv/bin/playwright install chromium
+        setup_service_accounts
+        PLAYWRIGHT_BROWSERS_PATH="$SRC_DIR/browser_data/ms-playwright" \
+          venv/bin/playwright install --with-deps chromium || \
+          PLAYWRIGHT_BROWSERS_PATH="$SRC_DIR/browser_data/ms-playwright" \
+          venv/bin/playwright install chromium
+        chown -R prism-browser:prism-browser "$SRC_DIR/browser_data" 2>/dev/null || true
       else
-        venv/bin/playwright install chromium
+        PLAYWRIGHT_BROWSERS_PATH="$SRC_DIR/browser_data/ms-playwright" \
+          venv/bin/playwright install chromium
       fi
       BROWSER_MCP_TOKEN="$(head -c 24 /dev/urandom | base64 | tr -dc 'a-zA-Z0-9' | head -c 32)"
       ask CDP_URL "CDP endpoint for an existing browser (blank = bundled Chromium)" ""
       BROWSER_MCP_PORT="8812"
       BROWSER_MCP_URL="http://127.0.0.1:$BROWSER_MCP_PORT/mcp"
       if [ "$(id -u)" = "0" ]; then
-        # service env file — readable only by root
-        cat > /etc/prism-browser.env <<EOF
+        # service env file — created 0600 from the start, readable by
+        # systemd/root, owned by the service user
+        ( umask 077
+          cat > /etc/prism-browser.env <<EOF
 MCP_HOST=127.0.0.1
 MCP_PORT=$BROWSER_MCP_PORT
 BROWSER_MCP_TOKEN=$BROWSER_MCP_TOKEN
 CLOAK_CDP_URL=$CDP_URL
 BROWSER_HEADLESS=true
 EOF
+        )
         chmod 600 /etc/prism-browser.env
+        chown root:prism-browser /etc/prism-browser.env
         say "Installing prism-browser systemd service"
-        sed -e "s|WorkingDirectory=/opt/ai-server|WorkingDirectory=$SRC_DIR|" \
-            -e "s|/opt/ai-server/venv|$SRC_DIR/venv|" \
-            -e "s|/opt/ai-server/browser_mcp/server.py|$SRC_DIR/browser_mcp/server.py|" \
+        sed -e "s|/opt/ai-server|$SRC_DIR|g" \
             systemd/prism-browser.service > /etc/systemd/system/prism-browser.service
+        chmod 644 /etc/systemd/system/prism-browser.service
         systemctl daemon-reload
         systemctl enable --now prism-browser.service
         say "prism-browser service started on 127.0.0.1:$BROWSER_MCP_PORT"
       else
         # server also reads browser_mcp/.env next to itself
-        cat > "$SRC_DIR/browser_mcp/.env" <<EOF
+        ( umask 077
+          cat > "$SRC_DIR/browser_mcp/.env" <<EOF
 MCP_HOST=127.0.0.1
 MCP_PORT=$BROWSER_MCP_PORT
 BROWSER_MCP_TOKEN=$BROWSER_MCP_TOKEN
 CLOAK_CDP_URL=$CDP_URL
 BROWSER_HEADLESS=true
 EOF
+        )
         chmod 600 "$SRC_DIR/browser_mcp/.env"
         warn "Not root — start the browser MCP manually:"
         warn "  cd $SRC_DIR && venv/bin/python browser_mcp/server.py"
@@ -334,6 +399,7 @@ if os.environ.get("BROWSER_MCP_URL"):
     entry = {
         "name": "browser", "transport": "http", "enabled": True,
         "url": os.environ["BROWSER_MCP_URL"],
+        "allow_local_network": True,
     }
     token = os.environ.get("BROWSER_MCP_TOKEN", "")
     if token:
@@ -347,7 +413,6 @@ PY
 fi
 
 # ---------- summary ----------
-TOKEN_VAL="$(grep '^API_TOKEN=' "$ENV_FILE" | cut -d= -f2-)"
 PORT_VAL="$(grep '^PORT=' "$ENV_FILE" | cut -d= -f2-)"
 PORT_VAL="${PORT_VAL:-8080}"
 HOST_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
@@ -357,7 +422,7 @@ cat <<EOF
  Prism is installed!
 
  Dashboard : http://${HOST_IP:-localhost}:${PORT_VAL}
- Password  : ${TOKEN_VAL}
+ Password  : stored in $ENV_FILE (API_TOKEN); not printed here.
 
  Change the password later in Settings → Advanced → Dashboard access.
  Logs      : journalctl -u prism -f   (with --service)

@@ -14,12 +14,12 @@ Self-hosted ChatGPT-style backend + web dashboard. FastAPI proxies to [NVIDIA NI
 - **Adaptive memory** — the assistant remembers facts about you (`memory__*` tools), injected into relevant replies; manage in Settings → Memory
 - **Agent tools (MCP)** — connect any MCP server (browser automation, APIs, etc.); tool calls stream into the collapsible Thinking section
 - **Agent view** — live SSE preview of the agent's browser with click/type forwarding and a take-control mode to pause the agent and drive it yourself
-- **Code execution** — `run_code` (Python) and `run_shell` (bash) tools in a persistent `/workspace`, locally or in Docker on a remote host; coding mode toggle in Settings → Advanced
+- **Code execution** — `run_code` (Python) and `run_shell` (bash) tools in a persistent `/workspace`, sandboxed in non-root, network-isolated Docker containers by default (admin-only unless explicitly opened to users); coding mode toggle in Settings → Advanced
 - **Package tracking** — `track_package` tool across 500+ carriers via lastscanned.com (free tier, optional API key), plus carrier-direct tracking links
 - **Security auditor** — continuous GitHub repo auditing: managed clones, Semgrep SAST + Gitleaks secrets + OSV dependency scanning in a network-isolated Docker sandbox, AI triage and bounded investigation, webhook + polling triggers, findings dashboard with status tracking, Telegram alerts
 - **Telegram bot** — notifications when agent tasks finish, plus `/status`, `/tasks`, and chat commands; scheduled tasks (daily/interval) push results to Telegram
 - **Voice** — speech-to-text input and Piper TTS read-aloud replies
-- **Auth** — multi-user accounts (register/login, per-user data isolation) plus a server-token fallback for admins (`API_TOKEN` env var, changeable in Settings → Advanced)
+- **Auth** — multi-user accounts (register/login, per-user data isolation, hashed expiring sessions, login throttling, invitation-only registration option) plus an optional server-token fallback for admins (`API_TOKEN` env var, changeable in Settings → Advanced)
 - **QR device pairing** — scan a QR from the app to sign in without typing URL/credentials; admins can pair a device to any account from Settings → Users
 - **QR login approval (Prism Defender)** — Steam Guard-style web sign-in: the login page shows a QR, you approve it in the Android app's Defender screen, and the browser session is issued — no password on shared machines
 - **Android app** — full companion: streaming chat, voice in/out, attachments & vision, notifications with unread badges, bottom taskbar (Chats · Defender · Alerts · Settings), LAN auto-discovery, QR pairing, share-to-Prism
@@ -64,9 +64,11 @@ git clone https://github.com/MrTech59/Prism.git && cd Prism
 ```
 
 The installer creates a venv, installs deps, writes `.env` (auto-generates a
-random dashboard password if you skip it), downloads the Piper voice model,
-seeds default settings, and optionally installs a `prism` systemd service.
-It prints your dashboard URL + password at the end.
+strong random dashboard token if you skip it), downloads the Piper voice
+model, seeds secure defaults (Docker execution, no network, coding tools
+off), and optionally installs a hardened `prism` systemd service running as
+the unprivileged `prism` user. The password/token is written to `.env` and
+is not printed to the terminal.
 
 Optional extras (both default to no, `--yes` skips them): the installer
 can deploy the **Android emulator** container (`docker/prism-android`)
@@ -86,7 +88,15 @@ copy .env.example .env                        # then edit .env
 venv\Scripts\uvicorn app.main:app --port 8080
 ```
 
-Open http://localhost:8080 and log in with your `API_TOKEN`.
+Open http://localhost:8080. The first account to register becomes the
+administrator (registration is invite-only in the shipped `.env.example`;
+configure `AUTH_REGISTRATION_MODE=open|invite|closed`). Legacy clients can
+log in with `API_TOKEN` if set.
+
+> **Security:** Phase 1 hardening changes several defaults. Read
+> [docs/security.md](docs/security.md) before upgrading an existing
+> deployment, especially if you used local code execution, open
+> registration, or browser MCP `?token=` URLs.
 
 ### Configuration (`.env`)
 
@@ -96,14 +106,27 @@ Open http://localhost:8080 and log in with your `API_TOKEN`.
 | `NIM_CHAT_MODEL` | Primary chat model |
 | `NIM_CHAT_MODEL_SECONDARY` | Secondary model |
 | `NIM_VISION_MODEL` | Model for image attachments |
-| `API_TOKEN` | Bearer token clients must send |
+| `NIM_ASR_URL` | NVIDIA NIM speech-to-text endpoint for voice input (set in `.env`) |
+| `API_TOKEN` | Optional legacy admin bearer token (disabled if empty; no default) |
 | `HOST` / `PORT` | Bind address (default `0.0.0.0:8080`) |
 | `DATABASE_URL` | SQLite path (default `sqlite:///./data/ai_server.db`) |
 | `UPLOAD_DIR` | Attachment storage (default `./data/uploads`) |
+| `CORS_ALLOWED_ORIGINS` | Explicit comma-separated browser origins (no wildcards) |
+| `AUTH_REGISTRATION_MODE` | `open`, `invite` (shipped `.env.example`) or `closed` |
+| `SESSION_TTL_HOURS` | Account session lifetime (default 168) |
+| `LOGIN_MAX_ATTEMPTS` / `LOGIN_WINDOW_SECONDS` | Login brute-force throttling |
+| `CODE_EXEC_HOST` | Docker host for isolated execution (`user@host` or `local`) |
+| `SELF_UPDATE_ENABLED` | Web-triggered privileged update (default `false`) |
 
 ## API
 
-All endpoints except `/health` and `/` require `Authorization: Bearer <API_TOKEN>` (or `?token=` for file downloads).
+All data endpoints except `/health`, `/`, and the HMAC-authenticated audit
+webhook require `Authorization: Bearer <session-or-API-token>`. Query-string
+`?token=` is accepted only by `GET /uploads/{id}/file` for the Android image
+loader. Admin-only routes include `/settings` writes, `/mcp` server config,
+`/workspace`, `/audit` reads and writes, user management, invites, and
+voice model management. MCP calls use per-user permissions granted by an
+administrator.
 
 | Method | Endpoint | Description |
 |---|---|---|
@@ -162,18 +185,34 @@ Set `code_exec_host` in Settings → Advanced (SSH target used for clones and sc
 ## Deployment (Linux / LXC)
 
 ```bash
-sudo mkdir -p /opt/ai-server
-# copy project files, then:
-cd /opt/ai-server
-python3 -m venv venv
-venv/bin/pip install -r requirements.txt
-cp .env.example .env   # fill in values
-
-sudo cp systemd/ai-server.service /etc/systemd/system/
-sudo systemctl enable --now ai-server
+git clone https://github.com/MrTech59/Prism.git /opt/prism
+cd /opt/prism
+sudo ./install.sh --service    # creates prism/prism-browser users + hardening
 ```
 
-Serves on port 8080. For HTTPS put it behind nginx/caddy.
+Serves on port 8080. `install.sh --service` creates dedicated unprivileged
+service accounts (`prism` and `prism-browser`), sets ownership on runtime
+directories, and installs a systemd unit with `NoNewPrivileges`,
+`ProtectSystem=strict` and narrow write paths. The app never runs as root.
+Keep host updates privileged (`sudo ./install.sh --update`); the web update
+button is disabled by default. For HTTPS put it behind nginx/caddy and set
+`CORS_ALLOWED_ORIGINS` and (optionally) `ALLOWED_HOSTS` for your public
+hostname.
+
+## Security
+
+See [docs/security.md](docs/security.md) for the full security model, audit
+findings, migration steps, and deployment recommendations:
+
+- code execution is Docker-isolated by default (non-root user, no network,
+  dropped capabilities, memory/CPU/PID limits, no Docker socket); local
+  execution requires explicit administrator approval
+- MCP servers are admin-configured, credentials are redacted from API
+  responses/logs, URLs are SSRF-validated, and per-user/tool read/write
+  permissions must be granted by an admin
+- uploads are content-validated and documents are served as opaque
+  attachments; audit data is admin-only
+- regression tests in `tests/test_security.py` cover the Phase 1 requirements
 
 ## Development
 

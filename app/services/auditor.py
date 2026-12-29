@@ -70,7 +70,7 @@ async def register_repo(repo_url: str, scan_interval_hours: int = 24,
         })
     except Exception as exc:  # noqa: BLE001
         audit_store.update_repo(repo_id, {"status": "error", "status_detail": str(exc)[:300]})
-        raise ValueError(f"Cannot access repository (check URL/token): {exc}") from exc
+        raise ValueError("Cannot access repository (check URL/token)") from exc
     return audit_store.get_repo(repo_id)
 
 
@@ -84,7 +84,7 @@ async def _github_head(repo: dict) -> tuple[str, str]:
     async with httpx.AsyncClient(timeout=15, headers=headers) as client:
         r = await client.get(f"{GH_API}/repos/{repo['owner']}/{repo['name']}")
         if r.status_code != 200:
-            raise RuntimeError(f"GitHub API {r.status_code}: {r.text[:200]}")
+            raise RuntimeError(f"GitHub API returned HTTP {r.status_code}")
         branch = r.json().get("default_branch") or "main"
         c = await client.get(
             f"{GH_API}/repos/{repo['owner']}/{repo['name']}/commits/{branch}")

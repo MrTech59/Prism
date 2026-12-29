@@ -69,25 +69,57 @@ async def _local_docker(cmd: str, timeout: int = SCAN_TIMEOUT + 30) -> tuple[int
     return proc.returncode or 0, out.decode("utf-8", "replace")
 
 
+def _docker_argv(src: str, out: str, network: str, inner: str) -> list[str]:
+    return [
+        "docker", "run", "--rm", "--network", network,
+        "--memory", "2g", "--memory-swap", "2g", "--cpus", "1.5",
+        "--pids-limit", "256", "--cap-drop", "ALL",
+        "--security-opt", "no-new-privileges",
+        "--user", "1000:1000", "--env", "HOME=/tmp",
+        "--tmpfs", "/tmp:rw,noexec,nosuid,size=512m",
+        "-v", f"{src}:/src:ro",
+        "-v", f"{out}:/out",
+        IMAGE, "-c", inner,  # image ENTRYPOINT is /bin/bash
+    ]
+
+
 def _docker_run(repo_id: int, job_id: int, network: str, inner: str) -> str:
     src = audit_git.repo_dir(repo_id)
     out = f"{_out_root()}/{job_id}"
     return (
-        f"mkdir -p {shlex.quote(out)} && "
-        f"docker run --rm --network {network} --memory 2g --cpus 1.5 "
-        f"--pids-limit 256 --cap-drop ALL --security-opt no-new-privileges "
-        f"--tmpfs /tmp:rw,noexec,nosuid,size=512m "
-        f"-v {shlex.quote(src)}:/src:ro "
-        f"-v {shlex.quote(out)}:/out "
-        f"{IMAGE} -c {shlex.quote(inner)}"  # image ENTRYPOINT is /bin/bash
+        f"mkdir -p {shlex.quote(out)} && chmod 1777 {shlex.quote(out)} && "
+        + shlex.join(_docker_argv(src, out, network, inner))
     )
 
 
 async def _run_container(repo_id: int, job_id: int, network: str, inner: str) -> tuple[int, str]:
-    cmd = _docker_run(repo_id, job_id, network, inner)
     if audit_git.backend() == "docker":
-        return await _ssh(audit_git._host(), cmd)
-    return await _local_docker(cmd)
+        return await _ssh(audit_git._host(), _docker_run(repo_id, job_id, network, inner))
+    src = audit_git.repo_dir(repo_id)
+    out = f"{_out_root()}/{job_id}"
+    from pathlib import Path
+    Path(out).mkdir(parents=True, exist_ok=True)
+    try:
+        Path(out).chmod(0o1777)
+    except OSError:
+        pass
+    argv = _docker_argv(src, out, network, inner)
+    proc = await asyncio.create_subprocess_exec(
+        *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+    )
+    try:
+        out_b, _ = await asyncio.wait_for(proc.communicate(), SCAN_TIMEOUT + 30)
+    except asyncio.TimeoutError:
+        try:
+            proc.kill()
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            await asyncio.wait_for(proc.wait(), timeout=5)
+        except Exception:  # noqa: BLE001
+            pass
+        return 124, "scanner timed out"
+    return proc.returncode or 0, out_b.decode("utf-8", "replace")
 
 
 async def _read_out(job_id: int, name: str) -> str | None:
@@ -114,12 +146,16 @@ async def _write_out(job_id: int, name: str, content: str) -> None:
     b64 = base64.b64encode(content.encode()).decode()
     if audit_git.backend() == "docker":
         await _ssh(audit_git._host(), f"mkdir -p {shlex.quote(path.rsplit('/', 1)[0])} && "
-                   f"echo {b64} | base64 -d > {shlex.quote(path)}")
+                   f"echo {b64} | base64 -d > {shlex.quote(path)} && chmod 644 {shlex.quote(path)}")
     else:
         from pathlib import Path
         p = Path(path)
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(content)
+        try:
+            p.chmod(0o644)  # readable by the non-root scanner container
+        except OSError:
+            pass
 
 
 async def _scan_semgrep(repo_id: int, job_id: int) -> tuple[str | None, str | None]:

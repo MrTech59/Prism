@@ -154,7 +154,8 @@
       <div class="cb-tab">Windows (PowerShell)</div>
       <pre><code>irm https://raw.githubusercontent.com/MrTech59/Prism/main/install.ps1 | iex</code></pre>
     </div>
-    <p class="hint">Or clone and run <code>./install.sh --service</code> — it prompts for your NVIDIA NIM key, sets up auth, downloads the Piper voice model, and installs a systemd service. Optional extras (Android emulator, browser MCP) are opt-in.</p>
+    <p class="hint">Or clone and run <code>./install.sh --service</code> — it prompts for your NVIDIA NIM key, sets up auth, downloads the Piper voice model, and installs a hardened systemd service under a dedicated unprivileged account. Optional extras (Android emulator, browser MCP) are opt-in.</p>
+    <p class="hint">Security defaults: isolated Docker code execution, admin-only MCP configuration with per-user permissions, invite-only registration, hashed expiring sessions, and SSRF/upload validation. See <a href="https://github.com/MrTech59/Prism/blob/main/docs/security.md"><code>docs/security.md</code></a> for the full security model and migration notes.</p>
     <p class="hint">Then open <code>https://&lt;your-server&gt;</code>, create an account, and chat. The Android APK builds from <code>android/</code> with Gradle.</p>
     <p class="hint">📱 <a href="https://github.com/MrTech59/Prism/releases/latest" target="_blank" rel="noopener"><b>Download the Android app</b></a> — install the APK on your phone, point it at your server, sign in. Theme toggle, share-to-Prism, and task notifications included.</p>
   </div>

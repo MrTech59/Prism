@@ -7,6 +7,8 @@ from ..settings_store import nim_api_key
 async def transcribe(audio_bytes: bytes, filename: str, mime: str | None) -> str:
     """Send audio to the NIM ASR endpoint, return transcript text."""
     settings = get_settings()
+    if not settings.nim_asr_url:
+        raise RuntimeError("NIM_ASR_URL is not configured")
     data = {}
     if settings.nim_asr_language:
         data["language"] = settings.nim_asr_language

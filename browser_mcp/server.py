@@ -2,8 +2,10 @@
 
 Self-contained alternative to the picoclaw-browser deployment: no
 Keycloak, no OAuth flow, no ngrok. Auth is a single bearer token
-(`BROWSER_MCP_TOKEN`); when unset the server is open — keep it bound to
-loopback in that case.
+(`BROWSER_MCP_TOKEN`) sent in the `Authorization: Bearer ...` header.
+Query-string tokens are NOT accepted (they leak into access logs and
+browser history). When unset the server refuses to bind to a non-loopback
+address; the default bind is 127.0.0.1.
 
 Browser backend: connects to a CDP endpoint (`CLOAK_CDP_URL`, e.g. the
 cloak container on the docker host) when set, otherwise launches the
@@ -11,10 +13,9 @@ Chromium bundled with Playwright (`BROWSER_HEADLESS`, default true).
 
 Environment:
     MCP_HOST / MCP_PORT     bind address (default 127.0.0.1:8812)
-    BROWSER_MCP_TOKEN       bearer token Prism must send (optional);
-                            also accepted as ?token= query param so
-                            clients that can't set headers (e.g. ChatGPT
-                            via Secure MCP Tunnel) can authenticate
+    BROWSER_MCP_TOKEN       bearer token Prism must send in the
+                            Authorization header (required for non-loopback
+                            binds; query-string tokens are rejected)
     BROWSER_DOWNLOAD_DIR    where screenshots/downloads are saved
                             (default ./downloads next to this file)
     CLOAK_CDP_URL           CDP endpoint; empty = local Chromium
@@ -27,6 +28,7 @@ Environment:
 from __future__ import annotations
 
 import asyncio
+import hmac
 import logging
 import os
 import socket
@@ -130,12 +132,24 @@ async def health(request: Request) -> Response:
 
 
 class BearerAuthMiddleware:
-    """Require `Authorization: Bearer <BROWSER_MCP_TOKEN>` on /mcp when set."""
+    """Require ``Authorization: Bearer <token>`` on /mcp when configured.
+
+    Query-string ``?token=`` values are deliberately ignored: URLs leak
+    through access logs, proxies and browser history.
+    """
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        # Never let bearer/token query parameters reach access logs or app code.
+        if scope["type"] in ("http", "websocket"):
+            qs = scope.get("query_string", b"")
+            if qs:
+                parts = qs.decode("latin-1", "ignore").split("&")
+                kept = [p for p in parts
+                        if not p.lower().startswith(("token=", "access_token=", "api_key=", "secret="))]
+                scope["query_string"] = "&".join(kept).encode("latin-1")
         if (
             BROWSER_MCP_TOKEN
             and scope["type"] in ("http", "websocket")
@@ -143,26 +157,22 @@ class BearerAuthMiddleware:
         ):
             auth = ""
             for k, v in scope.get("headers", []):
-                if k == b"authorization":
-                    auth = v.decode("latin-1")
+                if k.lower() == b"authorization":
+                    auth = v.decode("latin-1").strip()
                     break
-            if auth != f"Bearer {BROWSER_MCP_TOKEN}":
-                # header-less clients (Secure MCP Tunnel profiles) can carry
-                # the token in the configured server URL's query string
-                qs = scope.get("query_string", b"").decode("latin-1")
-                token_param = ""
-                for part in qs.split("&"):
-                    if part.startswith("token="):
-                        token_param = part[6:]
-                        break
-                if token_param != BROWSER_MCP_TOKEN:
-                    resp = JSONResponse(
-                        {"error": "unauthorized"},
-                        status_code=401,
-                        headers={"WWW-Authenticate": 'Bearer realm="prism-browser"'},
-                    )
-                    await resp(scope, receive, send)
-                    return
+            parts = auth.split(None, 1)
+            ok = (
+                len(parts) == 2 and parts[0].lower() == "bearer"
+                and hmac.compare_digest(parts[1].strip(), BROWSER_MCP_TOKEN)
+            )
+            if not ok:
+                resp = JSONResponse(
+                    {"error": "unauthorized"},
+                    status_code=401,
+                    headers={"WWW-Authenticate": 'Bearer realm="prism-browser"'},
+                )
+                await resp(scope, receive, send)
+                return
         await self.app(scope, receive, send)
 
 
@@ -1150,6 +1160,10 @@ def _port_is_free(host: str, port: int) -> bool:
         return False
 
 
+def _is_loopback(host: str) -> bool:
+    return host.strip().lower() in ("127.0.0.1", "localhost", "::1", "[::1]")
+
+
 def _select_port(host: str) -> int:
     for port in PORT_CANDIDATES:
         if _port_is_free(host, port):
@@ -1164,6 +1178,9 @@ def main() -> None:
         level=os.getenv("MCP_LOG_LEVEL", "INFO").upper(),
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
+    if not BROWSER_MCP_TOKEN and not _is_loopback(HOST):
+        logger.error("Refusing to bind browser MCP to %s without BROWSER_MCP_TOKEN", HOST)
+        raise SystemExit(2)
     selected_port = _select_port(HOST)
     mcp.settings.port = selected_port
     logger.info("prism-browser MCP on http://%s:%s/mcp", HOST, selected_port)

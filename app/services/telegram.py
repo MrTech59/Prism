@@ -10,8 +10,13 @@ import logging
 import httpx
 
 from ..config import get_settings
+from ..security import redact_text
 
 log = logging.getLogger(__name__)
+
+
+def _clean(text: str) -> str:
+    return redact_text(str(text), [get_settings().telegram_bot_token])
 
 
 async def api_call(method: str, **params):
@@ -24,11 +29,11 @@ async def api_call(method: str, **params):
         async with httpx.AsyncClient(timeout=10) as client:
             resp = await client.post(url, json=params)
         if resp.status_code != 200:
-            log.warning("telegram %s failed: %s %s", method, resp.status_code, resp.text[:200])
+            log.warning("telegram %s failed: %s %s", method, resp.status_code, _clean(resp.text[:200]))
             return None
         return resp.json()
     except Exception as exc:  # noqa: BLE001
-        log.warning("telegram %s failed: %r", method, exc)
+        log.warning("telegram %s failed: %s", method, _clean(repr(exc)))
         return None
 
 
@@ -53,9 +58,9 @@ async def send_message(text: str) -> bool:
                 "disable_web_page_preview": True,
             })
         if resp.status_code != 200:
-            log.warning("telegram send failed: %s %s", resp.status_code, resp.text[:200])
+            log.warning("telegram send failed: %s %s", resp.status_code, _clean(resp.text[:200]))
             return False
         return True
     except Exception as exc:  # noqa: BLE001
-        log.warning("telegram send failed: %r", exc)
+        log.warning("telegram send failed: %s", _clean(repr(exc)))
         return False

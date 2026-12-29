@@ -19,11 +19,11 @@ from PIL import Image
 
 from ..config import get_settings
 from ..db import get_db
+from ..security import validate_ssh_host
 from ..settings_store import get_app_setting
 from . import coder
 
 CONTAINER = "prism-android"
-DEFAULT_HOST = "root@192.168.3.137"
 ADB_TIMEOUT = 30
 SCREEN_TIMEOUT = 60
 MAX_OUTPUT = 8000
@@ -34,15 +34,18 @@ ALLOWED_PREFIXES = coder.ALLOWED_PREFIXES
 
 
 def _host() -> str:
-    return get_app_setting("code_exec_host") or DEFAULT_HOST
+    return get_app_setting("code_exec_host") or get_settings().code_exec_host
 
 
 async def _ssh(remote: str, timeout: int = ADB_TIMEOUT) -> tuple[int, str]:
     try:
+        host = validate_ssh_host(_host())
+        if not host:
+            return -1, "code_exec_host is not configured"
         proc = await asyncio.create_subprocess_exec(
             "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
             "-o", "StrictHostKeyChecking=accept-new",
-            _host(), remote,
+            host, remote,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
         )
@@ -132,6 +135,8 @@ async def key(keycode: str) -> str:
         k = _KEY_ALIASES[low]
     elif not k.upper().startswith("KEYCODE_") and not k.isdigit():
         k = "KEYCODE_" + k.upper()
+    if not re.fullmatch(r"(?:KEYCODE_[A-Z0-9_]+|[0-9]+)", k):
+        return "invalid keycode"
     return await _input(f"input keyevent {k}")
 
 

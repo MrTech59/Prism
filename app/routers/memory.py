@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ..auth import current_user, require_auth
 from ..services import memory
@@ -25,7 +25,7 @@ def delete_memory(memory_id: int, user: dict = Depends(current_user)):
 
 
 class MemoryIn(BaseModel):
-    content: str
+    content: str = Field(max_length=4000)
 
 
 @router.post("")

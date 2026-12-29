@@ -27,6 +27,8 @@ ENV_FILE = REPO_ROOT / "browser_mcp" / ".env"
 LOG_PATH = REPO_ROOT / "data" / "browser-mcp-install.log"
 BROWSER_PORT = 8812
 BROWSER_URL = f"http://127.0.0.1:{BROWSER_PORT}/mcp"
+SERVICE_ENV_FILE = Path("/etc/prism-browser.env")
+BROWSERS_PATH = REPO_ROOT / "browser_data" / "ms-playwright"
 
 _state = {"running": False, "started": 0.0, "log_tail": []}
 
@@ -42,10 +44,11 @@ def _log(line: str) -> None:
         pass
 
 
-async def _run(cmd: list[str]) -> int:
+async def _run(cmd: list[str], extra_env: dict[str, str] | None = None) -> int:
     _log(f"$ {' '.join(cmd)}")
+    env = {**os.environ, **(extra_env or {})}
     proc = await asyncio.create_subprocess_exec(
-        *cmd, cwd=str(REPO_ROOT),
+        *cmd, cwd=str(REPO_ROOT), env=env,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
     )
     while True:
@@ -113,6 +116,17 @@ async def set_exposed(enabled: bool) -> dict:
     if not ENV_FILE.exists():
         return {"ok": False, "error": "not installed"}
     env = _read_env()
+    if enabled and not env.get("BROWSER_MCP_TOKEN"):
+        # Exposing beyond loopback always requires authentication.
+        token = secrets.token_urlsafe(24)
+        env["BROWSER_MCP_TOKEN"] = token
+        set_app_setting("browser_mcp_token", token)
+        existing = next((s for s in mcp_manager.load_servers() if s.get("name") == "browser"), None)
+        entry = dict(existing or {"name": "browser", "transport": "http", "enabled": True,
+                                  "url": BROWSER_URL})
+        entry["headers"] = {"Authorization": f"Bearer {token}"}
+        entry["allow_local_network"] = True
+        mcp_manager.upsert_server(entry)
     env["MCP_HOST"] = "0.0.0.0" if enabled else "127.0.0.1"
     if enabled:
         hosts = {"127.0.0.1:*", "localhost:*", "[::1]:*"}
@@ -120,29 +134,61 @@ async def set_exposed(enabled: bool) -> dict:
         env["MCP_ALLOWED_HOSTS"] = ",".join(sorted(hosts))
     else:
         env.pop("MCP_ALLOWED_HOSTS", None)
-    _write_env(env)
+    # preserve token + service env
+    _write_env_dict(env)
     restarted = False
+    restart_failed = False
     if await _service_active():
         proc = await asyncio.create_subprocess_exec(
             "systemctl", "restart", "prism-browser.service",
             stdout=asyncio.subprocess.DEVNULL,
             stderr=asyncio.subprocess.DEVNULL,
         )
-        await proc.wait()
-        restarted = True
+        rc = await proc.wait()
+        restarted = rc == 0
+        restart_failed = rc != 0
     elif await _health_ok():
         # running but not via systemd — needs a manual restart
         return {"ok": True, "exposed": enabled, "restart_required": True}
-    return {"ok": True, "exposed": enabled, "restarted": restarted}
+    return {"ok": True, "exposed": enabled, "restarted": restarted,
+            **({"restart_required": True} if restart_failed else {})}
+
+
+def _write_env_dict(env: dict[str, str]) -> None:
+    ENV_FILE.parent.mkdir(parents=True, exist_ok=True)
+    ENV_FILE.write_text("".join(f"{k}={v}\n" for k, v in env.items()), encoding="utf-8")
+    try:
+        ENV_FILE.chmod(0o600)
+    except OSError:
+        pass
+    # Root installs also write the systemd EnvironmentFile (read by systemd
+    # before dropping to the prism-browser user).
+    if os.name != "nt" and hasattr(os, "geteuid") and os.geteuid() == 0:
+        try:
+            SERVICE_ENV_FILE.write_text(
+                "".join(f"{k}={v}\n" for k, v in env.items() if k.startswith(("MCP_", "BROWSER_", "CLOAK_"))),
+                encoding="utf-8",
+            )
+            SERVICE_ENV_FILE.chmod(0o600)
+            try:
+                import pwd
+                pw = pwd.getpwnam("prism-browser")
+                os.chown(SERVICE_ENV_FILE, pw.pw_uid, pw.pw_gid)
+            except (KeyError, OSError, ImportError):
+                pass
+        except OSError as exc:
+            _log(f"could not write {SERVICE_ENV_FILE}: {exc}")
 
 
 def _write_env_token(token: str) -> None:
-    _write_env({
+    env = _read_env()
+    env.update({
         "MCP_HOST": "127.0.0.1",
         "MCP_PORT": str(BROWSER_PORT),
         "BROWSER_MCP_TOKEN": token,
         "BROWSER_HEADLESS": "true",
     })
+    _write_env_dict(env)
 
 
 async def _service_active() -> bool:
@@ -204,7 +250,10 @@ async def _install_service_unit() -> None:
             *cmd, stdout=asyncio.subprocess.DEVNULL,
             stderr=asyncio.subprocess.DEVNULL,
         )
-        await proc.wait()
+        rc = await proc.wait()
+        if rc != 0:
+            _log(f"{' '.join(cmd)} failed (exit {rc}) — check that the prism-browser user exists")
+            return
     _log("prism-browser.service enabled")
 
 
@@ -220,11 +269,13 @@ async def install() -> None:
         if await _run([pip, "install", "-q", "playwright"]) != 0:
             _log("pip install playwright failed — aborting")
             return
+        BROWSERS_PATH.mkdir(parents=True, exist_ok=True)
+        pw_env = {"PLAYWRIGHT_BROWSERS_PATH": str(BROWSERS_PATH)}
         # --with-deps needs root+apt; fall back to plain install
-        rc = await _run([playwright, "install", "--with-deps", "chromium"])
+        rc = await _run([playwright, "install", "--with-deps", "chromium"], extra_env=pw_env)
         if rc != 0:
             _log("playwright install --with-deps failed, retrying without deps")
-            if await _run([playwright, "install", "chromium"]) != 0:
+            if await _run([playwright, "install", "chromium"], extra_env=pw_env) != 0:
                 _log("chromium install failed — aborting")
                 return
         token = secrets.token_urlsafe(24)
@@ -237,6 +288,7 @@ async def install() -> None:
             "enabled": True,
             "url": BROWSER_URL,
             "headers": {"Authorization": f"Bearer {token}"},
+            "allow_local_network": True,
         })
         _log("registered MCP server 'browser'")
         await _install_service_unit()

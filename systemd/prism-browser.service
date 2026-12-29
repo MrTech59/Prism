@@ -1,15 +1,38 @@
 [Unit]
 Description=Prism browser MCP (bundled browser_* tools)
-After=network.target
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 Type=simple
-User=root
+# Dedicated unprivileged account; the service env file is 0600 root:prism-browser.
+User=prism-browser
+Group=prism-browser
 WorkingDirectory=/opt/ai-server
 EnvironmentFile=-/etc/prism-browser.env
+Environment=HOME=/opt/ai-server/browser_data/home
+Environment=PLAYWRIGHT_BROWSERS_PATH=/opt/ai-server/browser_data/ms-playwright
 ExecStart=/opt/ai-server/venv/bin/python /opt/ai-server/browser_mcp/server.py
 Restart=on-failure
 RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/ai-server/browser_data /opt/ai-server/browser_mcp/downloads
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictRealtime=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+MemoryMax=3G
+TasksMax=512
 
 [Install]
 WantedBy=multi-user.target
