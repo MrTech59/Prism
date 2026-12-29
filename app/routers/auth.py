@@ -11,6 +11,7 @@ regardless of mode. Existing deployments that set the legacy
 ``auth_registration_open`` ("1"/"0") setting keep working.
 """
 
+import hashlib
 import json
 import math
 import re
@@ -312,6 +313,143 @@ def pair(body: PairIn):
                      (row["id"],))
     return {"ok": True, "token": _issue_token(row["user_id"]),
             "user": {"id": row["user_id"], "username": row["username"], "role": row["role"]}}
+
+
+# ---------- QR login approval ("Prism Defender") ----------
+
+_LOGIN_REQ_TTL_SECONDS = 300
+
+
+def _login_req_hash(secret: str) -> str:
+    return hashlib.sha256(secret.encode()).hexdigest()
+
+
+def _sweep_login_requests(conn) -> None:
+    conn.execute("DELETE FROM login_requests WHERE expires_at <= datetime('now')")
+
+
+@router.post("/login-requests")
+def create_login_request():
+    """Start a QR login approval. Returns id+secret for polling."""
+    rid = secrets.token_urlsafe(16)
+    secret = secrets.token_urlsafe(24)
+    with get_db() as conn:
+        _sweep_login_requests(conn)
+        conn.execute(
+            "INSERT INTO login_requests (id, secret_hash, expires_at) "
+            "VALUES (?, ?, datetime('now', ?))",
+            (rid, _login_req_hash(secret), f"+{_LOGIN_REQ_TTL_SECONDS} seconds"),
+        )
+    return {"id": rid, "secret": secret, "expires_in": _LOGIN_REQ_TTL_SECONDS}
+
+
+@router.get("/login-qr/{rid}")
+def login_qr(rid: str):
+    """SVG QR the phone scans to approve this login request."""
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT status FROM login_requests WHERE id = ? AND expires_at > datetime('now')",
+            (rid,),
+        ).fetchone()
+    if not row or row["status"] != "pending":
+        raise HTTPException(status_code=404, detail="Login request not found or expired")
+    payload = json.dumps({"type": "prism-login", "v": 1, "id": rid},
+                         separators=(",", ":"))
+    qr = qrcode.QRCode(border=2, box_size=8, error_correction=qrcode.constants.ERROR_CORRECT_M)
+    qr.add_data(payload)
+    qr.make(fit=True)
+    img = qr.make_image(image_factory=qrcode.image.svg.SvgPathImage)
+    return Response(content=img.to_string(), media_type="image/svg+xml",
+                    headers={"Cache-Control": "no-store"})
+
+
+class LoginPollIn(BaseModel):
+    id: str = Field(min_length=8, max_length=64)
+    secret: str = Field(min_length=8, max_length=64)
+
+
+@router.post("/login-requests/poll")
+def poll_login_request(body: LoginPollIn):
+    """Web page polls this until the phone approves/denies."""
+    with get_db() as conn:
+        _sweep_login_requests(conn)
+        row = conn.execute(
+            "SELECT status, session_token, approver_id FROM login_requests "
+            "WHERE id = ? AND secret_hash = ?",
+            (body.id, _login_req_hash(body.secret)),
+        ).fetchone()
+    if not row:
+        return {"status": "expired"}
+    out = {"status": row["status"]}
+    if row["status"] == "approved":
+        token = row["session_token"]
+        if not token and row["approver_id"]:
+            # lazily issue the session token on first poll (avoids nested db conns)
+            token = _issue_token(row["approver_id"])
+            with get_db() as conn:
+                conn.execute(
+                    "UPDATE login_requests SET session_token = ? WHERE id = ?",
+                    (token, body.id),
+                )
+        approver = None
+        with get_db() as conn:
+            u = conn.execute("SELECT username, role FROM users WHERE id = ?",
+                             (row["approver_id"],)).fetchone()
+        if u:
+            approver = {"username": u["username"], "role": u["role"]}
+        out["token"] = token
+        out["user"] = approver
+    return out
+
+
+@router.get("/login-requests/pending")
+def pending_login_requests(user: dict = Depends(current_user)):
+    """Pending login approvals visible to the signed-in defender."""
+    with get_db() as conn:
+        _sweep_login_requests(conn)
+        rows = conn.execute(
+            "SELECT id, created_at FROM login_requests "
+            "WHERE status = 'pending' AND expires_at > datetime('now') "
+            "ORDER BY created_at DESC LIMIT 50",
+        ).fetchall()
+    return {"requests": [{"id": r["id"], "created_at": r["created_at"]} for r in rows]}
+
+
+def _decide_login_request(rid: str, approve: bool, user: dict) -> dict:
+    if user.get("id") is None:
+        raise HTTPException(status_code=400,
+                            detail="Approval requires a user account")
+    with get_db() as conn:
+        _sweep_login_requests(conn)
+        row = conn.execute(
+            "SELECT status FROM login_requests WHERE id = ? AND expires_at > datetime('now')",
+            (rid,),
+        ).fetchone()
+        if not row or row["status"] != "pending":
+            raise HTTPException(status_code=409, detail="Request already decided or expired")
+        if approve:
+            conn.execute(
+                "UPDATE login_requests SET status = 'approved', approver_id = ?, "
+                "decided_at = datetime('now') WHERE id = ?",
+                (user["id"], rid),
+            )
+        else:
+            conn.execute(
+                "UPDATE login_requests SET status = 'denied', approver_id = ?, "
+                "decided_at = datetime('now') WHERE id = ?",
+                (user["id"], rid),
+            )
+    return {"ok": True, "status": "approved" if approve else "denied"}
+
+
+@router.post("/login-requests/{rid}/approve")
+def approve_login_request(rid: str, user: dict = Depends(current_user)):
+    return _decide_login_request(rid, True, user)
+
+
+@router.post("/login-requests/{rid}/deny")
+def deny_login_request(rid: str, user: dict = Depends(current_user)):
+    return _decide_login_request(rid, False, user)
 
 
 # ---------- session lifecycle ----------

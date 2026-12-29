@@ -28,7 +28,7 @@ TABLES = ("conversations", "projects", "memories", "scheduled_tasks",
           "attachments", "users", "auth_tokens", "registration_invites",
           "audit_fixes", "audit_findings", "audit_jobs", "audit_repos",
           "notifications", "prompt_templates", "token_usage", "conversation_usage",
-          "pairing_codes")
+          "pairing_codes", "login_requests")
 
 
 def _clean():
@@ -435,3 +435,54 @@ def test_qr_pairing_flow():
         assert c.get("/auth/me", headers=_h(tok)).json()["user"]["username"] == "pairuser"
         # single-use
         assert c.post("/auth/pair", json={"code": "ABCD-2345"}).status_code == 403
+
+
+def test_qr_login_approval_flow():
+    _clean()
+    with _client() as c:
+        d = _register(c, "defender")
+        tok = d["token"]
+
+        # web creates a request (unauthed)
+        r = c.post("/auth/login-requests")
+        assert r.status_code == 200
+        rid, secret = r.json()["id"], r.json()["secret"]
+
+        # QR svg serves while pending
+        qr = c.get(f"/auth/login-qr/{rid}")
+        assert qr.status_code == 200 and "svg" in qr.headers["content-type"]
+
+        # pending list shows it for the signed-in user
+        pend = c.get("/auth/login-requests/pending", headers=_h(tok)).json()["requests"]
+        assert any(x["id"] == rid for x in pend)
+
+        # poll: pending -> approved -> token works
+        p = c.post("/auth/login-requests/poll",
+                   json={"id": rid, "secret": secret}).json()
+        assert p["status"] == "pending"
+
+        # wrong secret can't see it
+        p2 = c.post("/auth/login-requests/poll",
+                    json={"id": rid, "secret": "x" * 24}).json()
+        assert p2["status"] == "expired"
+
+        assert c.post(f"/auth/login-requests/{rid}/approve",
+                      headers=_h(tok)).status_code == 200
+        # second decision rejected
+        assert c.post(f"/auth/login-requests/{rid}/deny",
+                      headers=_h(tok)).status_code == 409
+        # QR no longer served after decision
+        assert c.get(f"/auth/login-qr/{rid}").status_code == 404
+
+        p3 = c.post("/auth/login-requests/poll",
+                    json={"id": rid, "secret": secret}).json()
+        assert p3["status"] == "approved"
+        assert p3["user"]["username"] == "defender"
+        assert c.get("/auth/me", headers=_h(p3["token"])).json()["user"]["username"] == "defender"
+
+        # deny path
+        r2 = c.post("/auth/login-requests").json()
+        c.post(f"/auth/login-requests/{r2['id']}/deny", headers=_h(tok))
+        p4 = c.post("/auth/login-requests/poll",
+                    json={"id": r2["id"], "secret": r2["secret"]}).json()
+        assert p4["status"] == "denied"

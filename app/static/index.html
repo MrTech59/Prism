@@ -284,6 +284,9 @@
   #login-box input { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border); background: #2a2a2a; color: var(--text); margin-bottom: 14px; }
   #login-box button { width: 100%; padding: 10px; border-radius: 8px; border: none; background: var(--accent); color: #000; font-weight: 600; cursor: pointer; }
   #login-box button.ghost-btn { background: transparent; color: var(--accent); border: 1px solid var(--accent); margin-top: 8px; font-weight: 400; }
+  #qr-wrap { text-align: center; }
+  #qr-wrap img { width: 232px; height: 232px; image-rendering: pixelated; background: #fff; border-radius: 10px; padding: 10px; margin: 10px auto; display: block; }
+  #qr-status { font-size: 13px; color: var(--muted); min-height: 18px; }
   .login-hint { text-align: center; margin-top: 10px; font-size: 12px; color: var(--muted); }
   .login-hint a { color: var(--accent); text-decoration: none; cursor: pointer; }
   .hidden { display: none !important; }
@@ -382,12 +385,18 @@
       <input id="login-pass" type="password" placeholder="password (min 8 chars)" autocomplete="current-password">
       <button id="login-btn">Sign in</button>
       <button id="register-btn" class="ghost-btn">Create account</button>
-      <div class="login-hint"><a href="#" id="token-login">use server token instead</a></div>
+      <div class="login-hint"><a href="#" id="token-login">use server token instead</a> · <a href="#" id="qr-login">sign in with QR</a></div>
     </div>
     <div id="token-wrap" class="hidden">
       <input id="token-input" type="password" placeholder="API token" autocomplete="off">
       <button id="token-connect">Connect</button>
       <div class="login-hint"><a href="#" id="user-login">use account login instead</a></div>
+    </div>
+    <div id="qr-wrap" class="hidden">
+      <div id="qr-status">Generating…</div>
+      <img id="qr-img" alt="Login approval QR">
+      <div class="login-hint" id="qr-hint">Scan with Prism app → Prism Defender, then approve on your phone.</div>
+      <div class="login-hint"><a href="#" id="qr-back">use password instead</a></div>
     </div>
     <div id="login-error" class="login-hint" style="color:#c0392b"></div>
   </div>
@@ -952,16 +961,56 @@ async function _accountAuth(path) {
 $('login-btn').onclick = () => _accountAuth('/auth/login');
 $('register-btn').onclick = () => _accountAuth('/auth/register');
 $('login-pass').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('login-btn').click(); });
-$('token-login').onclick = (e) => {
+// ---------- QR login approval ----------
+let _qrPoll = null;
+function _stopQrPoll() { if (_qrPoll) { clearInterval(_qrPoll); _qrPoll = null; } }
+function _showLoginWrap(which) {
+  _stopQrPoll();
+  $('login-user-wrap').classList.toggle('hidden', which !== 'user');
+  $('token-wrap').classList.toggle('hidden', which !== 'token');
+  $('qr-wrap').classList.toggle('hidden', which !== 'qr');
+}
+$('qr-login').onclick = async (e) => {
   e.preventDefault();
-  $('login-user-wrap').classList.add('hidden');
-  $('token-wrap').classList.remove('hidden');
+  _loginError('');
+  _showLoginWrap('qr');
+  $('qr-status').textContent = 'Generating…';
+  $('qr-img').removeAttribute('src');
+  try {
+    const res = await fetch('/auth/login-requests', { method: 'POST' });
+    const d = await res.json();
+    if (!res.ok) throw new Error(d.detail || 'Failed to create request');
+    $('qr-img').src = `/auth/login-qr/${d.id}?t=${Date.now()}`;
+    $('qr-status').textContent = 'Waiting for approval on your phone…';
+    _qrPoll = setInterval(async () => {
+      try {
+        const r = await fetch('/auth/login-requests/poll', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: d.id, secret: d.secret }),
+        });
+        const p = await r.json();
+        if (p.status === 'approved' && p.token) {
+          _stopQrPoll();
+          localStorage.setItem('ai_user', p.user?.username || '');
+          _acceptLogin(p.token);
+        } else if (p.status === 'denied') {
+          _stopQrPoll();
+          $('qr-status').textContent = 'Login denied on your phone.';
+          $('qr-img').removeAttribute('src');
+        } else if (p.status === 'expired') {
+          _stopQrPoll();
+          $('qr-status').textContent = 'Code expired — go back and try again.';
+          $('qr-img').removeAttribute('src');
+        }
+      } catch (_) { /* transient — keep polling */ }
+    }, 2500);
+  } catch (err) {
+    $('qr-status').textContent = err.message === 'Failed to fetch' ? 'Cannot reach the server.' : err.message;
+  }
 };
-$('user-login').onclick = (e) => {
-  e.preventDefault();
-  $('token-wrap').classList.add('hidden');
-  $('login-user-wrap').classList.remove('hidden');
-};
+$('qr-back').onclick = (e) => { e.preventDefault(); _showLoginWrap('user'); };
+$('token-login').onclick = (e) => { e.preventDefault(); _showLoginWrap('token'); };
+$('user-login').onclick = (e) => { e.preventDefault(); _showLoginWrap('user'); };
 $('token-connect').onclick = async () => {
   state.token = $('token-input').value.trim();
   _loginError('');

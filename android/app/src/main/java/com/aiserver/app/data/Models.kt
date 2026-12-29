@@ -99,6 +99,17 @@ data class CredentialsIn(val username: String, val password: String)
 data class PairIn(val code: String)
 
 @Serializable
+data class LoginRequestItem(
+    val id: String,
+    val created_at: String = "",
+)
+
+@Serializable
+data class LoginRequestsResponse(
+    val requests: List<LoginRequestItem> = emptyList(),
+)
+
+@Serializable
 data class AuthUser(
     val id: Int? = null,
     val username: String = "",
