@@ -64,7 +64,7 @@ jobs:
           cache: gradle
       - uses: gradle/actions/setup-gradle@v4
       - name: Build Android app
-        run: ./gradlew --no-daemon :app:assembleDebug
+        run: bash ./gradlew --no-daemon :app:assembleDebug
       - name: Audit Android dependencies
         run: ./gradlew --no-daemon :app:dependencyCheckAnalyze
       - name: Generate Android CycloneDX SBOM
