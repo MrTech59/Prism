@@ -86,7 +86,7 @@ jobs:
           bash -n install.sh
           bash -n docker/prism-android/entrypoint.sh
       - name: Scan repository and container configuration
-        uses: aquasecurity/trivy-action@0.30.0
+        uses: aquasecurity/trivy-action@0.28.0
         with:
           scan-type: fs
           scan-ref: .
