@@ -273,38 +273,58 @@ ANDROID_VIEW_URL=""
 BROWSER_MCP_URL=""
 BROWSER_MCP_TOKEN=""
 CODE_EXEC_HOST_SET=""
+ANDROID_VNC_PASSWORD=""
+ANDROID_VNC_SECRET_PATH=""
+ANDROID_BIND_ADDRESS=""
 
 if [ "$UPDATE_ONLY" != 1 ]; then
   ask ANDROID_SETUP "Set up the Android emulator (agent view + tools)? [y/N]" "n"
   if [ "$ANDROID_SETUP" = "y" ] || [ "$ANDROID_SETUP" = "Y" ]; then
     ask DOCKER_HOST "Docker host for the emulator — 'local' or user@host (SSH)" "local"
-    ask ANDROID_URL "noVNC URL Prism should proxy (e.g. http://docker-host:6080)" ""
+    ask ANDROID_URL "noVNC URL Prism should proxy (e.g. http://127.0.0.1:6080)" ""
+    ANDROID_VNC_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_hex(4))')"
     KVM_FLAG=""
     if [ "$DOCKER_HOST" = "local" ]; then
       command -v docker >/dev/null || die "docker not found — install docker or choose a remote host"
+      ANDROID_BIND_ADDRESS="127.0.0.1"
+      ask ANDROID_BIND_ADDRESS "Host IPv4 address to bind noVNC (loopback recommended)" "127.0.0.1"
+      [[ "$ANDROID_BIND_ADDRESS" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || die "Enter an IPv4 bind address"
       [ -c /dev/kvm ] && KVM_FLAG="--device /dev/kvm"
+      mkdir -p "$SRC_DIR/data"
+      ANDROID_VNC_SECRET_PATH="$SRC_DIR/data/android-vnc.password"
+      ( umask 077; printf '%s' "$ANDROID_VNC_PASSWORD" > "$ANDROID_VNC_SECRET_PATH" )
+      chmod 600 "$ANDROID_VNC_SECRET_PATH"
       say "Building prism-android image (this takes a while)"
       docker build -t prism-android docker/prism-android
       docker rm -f prism-android 2>/dev/null || true
       docker run -d --name prism-android --restart unless-stopped \
-        $KVM_FLAG --memory 4g -p 6080:6080 prism-android
-      [ -z "$ANDROID_URL" ] && ANDROID_URL="http://localhost:6080"
+        $KVM_FLAG --memory 4g -p "$ANDROID_BIND_ADDRESS:6080:6080" \
+        -v "$ANDROID_VNC_SECRET_PATH:/run/secrets/vnc-password:ro" prism-android
+      [ -z "$ANDROID_URL" ] && ANDROID_URL="http://127.0.0.1:6080"
       CODE_EXEC_HOST_SET="local"
     else
       command -v ssh >/dev/null || die "ssh not found — cannot reach $DOCKER_HOST"
+      ANDROID_BIND_ADDRESS="$(ssh "$DOCKER_HOST" 'hostname -I 2>/dev/null | awk "{print \$1}"' || true)"
+      ANDROID_BIND_ADDRESS="${ANDROID_BIND_ADDRESS%% *}"
+      [ -n "$ANDROID_BIND_ADDRESS" ] || ANDROID_BIND_ADDRESS="127.0.0.1"
+      ask ANDROID_BIND_ADDRESS "Remote Docker host IPv4 interface to bind (private interface + firewall)" "$ANDROID_BIND_ADDRESS"
+      [[ "$ANDROID_BIND_ADDRESS" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || die "Enter an IPv4 bind address"
       say "Copying emulator build context to $DOCKER_HOST"
       tar -czf - -C "$SRC_DIR" docker/prism-android \
         | ssh "$DOCKER_HOST" 'mkdir -p /opt/prism-android-src && tar -xzf - -C /opt/prism-android-src'
+      printf '%s' "$ANDROID_VNC_PASSWORD" | ssh "$DOCKER_HOST" \
+        'mkdir -p "$HOME/.config/prism" && chmod 700 "$HOME/.config/prism" && umask 077 && cat > "$HOME/.config/prism/android-vnc.password" && chmod 600 "$HOME/.config/prism/android-vnc.password"'
+      ANDROID_VNC_SECRET_PATH="$(ssh "$DOCKER_HOST" 'printf "%s" "$HOME/.config/prism/android-vnc.password"')"
       say "Building prism-android image on $DOCKER_HOST"
       ssh "$DOCKER_HOST" 'cd /opt/prism-android-src && docker build -q -t prism-android docker/prism-android'
       ssh "$DOCKER_HOST" 'test -c /dev/kvm' && KVM_FLAG="--device /dev/kvm"
-      ssh "$DOCKER_HOST" "docker rm -f prism-android 2>/dev/null; docker run -d --name prism-android --restart unless-stopped $KVM_FLAG --memory 4g -p 6080:6080 prism-android"
-      if [ -z "$ANDROID_URL" ]; then
-        ANDROID_HOST_IP="$(ssh "$DOCKER_HOST" 'hostname -I 2>/dev/null | awk "{print \$1}"' || true)"
-        ANDROID_URL="http://${ANDROID_HOST_IP:-$DOCKER_HOST}:6080"
-      fi
+      ssh "$DOCKER_HOST" "docker rm -f prism-android 2>/dev/null || true; docker run -d --name prism-android --restart unless-stopped $KVM_FLAG --memory 4g -p $ANDROID_BIND_ADDRESS:6080:6080 -v $ANDROID_VNC_SECRET_PATH:/run/secrets/vnc-password:ro prism-android"
+      if [ -z "$ANDROID_URL" ]; then ANDROID_URL="http://$ANDROID_BIND_ADDRESS:6080"; fi
       CODE_EXEC_HOST_SET="$DOCKER_HOST"
     fi
+    unset ANDROID_VNC_PASSWORD
+    say "Emulator deployed — VNC authentication is enabled."
+    say "Keep TCP 6080 restricted to the Prism host and trusted administrators."
     ANDROID_VIEW_URL="$ANDROID_URL"
     say "Emulator deployed — first boot takes a few minutes"
     say "noVNC will be at $ANDROID_URL/vnc.html"
