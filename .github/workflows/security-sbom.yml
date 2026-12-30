@@ -43,10 +43,12 @@ jobs:
           . .venv/bin/activate
           pip-audit -r requirements.txt
       - name: Generate Python CycloneDX SBOM
+        if: always()
         run: |
           . .venv/bin/activate
           cyclonedx-py environment .venv --output-format JSON --output-file sbom-python.cdx.json
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: prism-python-sbom
           path: sbom-python.cdx.json
@@ -70,10 +72,13 @@ jobs:
       - name: Build Android app
         run: bash ./gradlew --no-daemon :app:assembleDebug
       - name: Audit Android dependencies
+        if: always()
         run: ./gradlew --no-daemon :app:dependencyCheckAnalyze
       - name: Generate Android CycloneDX SBOM
+        if: always()
         run: ./gradlew --no-daemon cyclonedxBom
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: prism-android-sbom
           path: android/build/reports/bom.json
