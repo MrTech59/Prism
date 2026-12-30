@@ -66,12 +66,6 @@ may contact their hosting platforms even when inference is local.
 
 ## 4.1 Provider and international-transfer details
 
-- **NVIDIA NIM:** prompts, conversation context and image content sent for model inference, where the operator configures NVIDIA NIM.
-- **Telegram:** notification content and chat identifiers sent when Telegram notifications or the bot are enabled.
-- **lastscanned.com / package.place:** parcel tracking numbers submitted to the relevant tracking service when package tracking is used.
-- **Configured MCP servers and other model providers:** information required by the tools or providers selected by the operator. MCP tools may access or transmit data according to their configuration and permissions.
-- **Hosting, email, monitoring or backup providers:** [LIST THE ACTUAL PROVIDERS AND WHAT THEY RECEIVE].
-
 The operator must check each provider's current terms, privacy documentation, retention practices, processing role and international-transfer arrangements. List only providers actually used by this deployment, their locations, and applicable safeguards. For each provider, document whether the operator acts as controller or processor, whether the provider is a processor or independent controller, sub-processors, international transfers and contractual safeguards. Check retention and model-training policies directly; do not assume prompts are never retained or used for service improvement.
 
 ## 5. Where information is stored and how long it is kept
