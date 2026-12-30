@@ -289,6 +289,7 @@ if [ "$UPDATE_ONLY" != 1 ]; then
       ANDROID_BIND_ADDRESS="127.0.0.1"
       ask ANDROID_BIND_ADDRESS "Host IPv4 address to bind noVNC (loopback recommended)" "127.0.0.1"
       [[ "$ANDROID_BIND_ADDRESS" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || die "Enter an IPv4 bind address"
+      [ "$ANDROID_BIND_ADDRESS" = "127.0.0.1" ] || warn "noVNC is bound to a non-loopback interface; restrict TCP 6080 with a host firewall."
       [ -c /dev/kvm ] && KVM_FLAG="--device /dev/kvm"
       mkdir -p "$SRC_DIR/data"
       ANDROID_VNC_SECRET_PATH="$SRC_DIR/data/android-vnc.password"
@@ -309,6 +310,7 @@ if [ "$UPDATE_ONLY" != 1 ]; then
       [ -n "$ANDROID_BIND_ADDRESS" ] || ANDROID_BIND_ADDRESS="127.0.0.1"
       ask ANDROID_BIND_ADDRESS "Remote Docker host IPv4 interface to bind (private interface + firewall)" "$ANDROID_BIND_ADDRESS"
       [[ "$ANDROID_BIND_ADDRESS" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || die "Enter an IPv4 bind address"
+      warn "Remote noVNC is bound to $ANDROID_BIND_ADDRESS; firewall TCP 6080 to the Prism host and trusted administrators."
       say "Copying emulator build context to $DOCKER_HOST"
       tar -czf - -C "$SRC_DIR" docker/prism-android \
         | ssh "$DOCKER_HOST" 'mkdir -p /opt/prism-android-src && tar -xzf - -C /opt/prism-android-src'
