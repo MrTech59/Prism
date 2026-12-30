@@ -12,7 +12,9 @@ an issue.
 **Do not report exploitable vulnerabilities in public GitHub issues,
 discussions, pull requests or social media.**
 
-Use [GitHub's private vulnerability reporting](https://github.com/MrTech59/Prism/security/advisories/new)
+Repository maintainers should enable private vulnerability reporting
+under **Settings → Code security and analysis → Private vulnerability
+reporting**. Once enabled, use [GitHub's private vulnerability reporting](https://github.com/MrTech59/Prism/security/advisories/new)
 to submit a report. If private reporting is unavailable, contact the
 maintainer through the email address listed on the GitHub profile and ask
 for a private disclosure channel.
