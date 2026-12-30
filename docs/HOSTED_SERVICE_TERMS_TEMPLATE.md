@@ -48,7 +48,7 @@ Do not submit confidential or sensitive information unless you have assessed the
 
 ## 6. Your content
 
-As between you and us, you retain whatever rights you already have in content you submit, subject to the rights of other people and applicable law. You give us permission to host, process, transmit and display that content only as reasonably necessary to operate, secure and provide the service and as otherwise described in our [Privacy Notice](PRIVACY.md).
+As between you and us, you retain whatever rights you already have in content you submit, subject to the rights of other people and applicable law. You give us permission to host, process, transmit and display that content only as reasonably necessary to operate, secure and provide the service and as otherwise described in the operator's published privacy notice. Before publication, replace this reference with the actual URL or file name of that notice.
 
 You are responsible for ensuring you have the necessary rights and permissions for content you submit. [ADD ANY SPECIFIC CONTENT LICENCE OR USER-CONTENT TERMS ONLY IF THEY ARE ACTUALLY REQUIRED.]
 
