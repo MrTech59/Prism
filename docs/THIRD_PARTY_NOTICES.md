@@ -6,7 +6,7 @@ This document is an initial inventory, not a completed software bill of material
 
 ## Direct dependencies visible in the repository
 
-The following are declared in the current `requirements.txt` and `android/app/build.gradle.kts`. This list is not exhaustive: transitive dependencies are also included in installed builds.
+The following are direct dependencies declared in the current `requirements.txt` and `android/app/build.gradle.kts` at the time this inventory was updated. Version ranges in `requirements.txt` are not lockfiles, so the exact installed versions can differ between installs. This list is not exhaustive: transitive dependencies are also included in installed builds.
 
 ### Python
 
@@ -25,6 +25,7 @@ The following are declared in the current `requirements.txt` and `android/app/bu
 | pytesseract | `pytesseract>=0.3.10` | Verify exact resolved release and licence |
 | Pillow | `Pillow>=12.0` | Verify exact resolved release and licence |
 | FastEmbed | `fastembed>=0.4` | Verify package and downloaded model licences |
+| qrcode | `qrcode>=7.4,<9` | Verify exact resolved release and licence |
 
 ### Android
 
