@@ -4,6 +4,8 @@ Prism is distributed under the MIT License in the repository's [LICENSE](../LICE
 
 This document is an initial inventory, not a completed software bill of materials (SBOM) and not a substitute for the licence texts shipped with each dependency. Before redistributing binaries, installers, container images or an app-store build, generate a version-pinned SBOM for the exact release, verify every component's licence and include required notices and source offers.
 
+The repository's Security, Tests and SBOM workflow generates CycloneDX JSON artifacts for the resolved Python environment and Android Gradle dependency graph on pushes, pull requests, manual runs and published releases. Download and archive those artifacts from the corresponding GitHub Actions run. The generated SBOMs do not automatically cover every optional external service, user-installed MCP server, downloaded model/voice file or deployment-specific container; inventory those separately.
+
 ## Direct dependencies visible in the repository
 
 The following are direct dependencies declared in the current `requirements.txt` and `android/app/build.gradle.kts` at the time this inventory was updated. Version ranges in `requirements.txt` are not lockfiles, so the exact installed versions can differ between installs. This list is not exhaustive: transitive dependencies are also included in installed builds.
