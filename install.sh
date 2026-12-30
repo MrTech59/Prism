@@ -164,7 +164,9 @@ ENV_FILE="$SRC_DIR/.env"
 if [ ! -f "$ENV_FILE" ]; then
   say "Configuring Prism"
   echo
-  echo "  Get a free NVIDIA NIM key at https://build.nvidia.com"
+  echo "  NVIDIA Developer Program API access is for prototyping and testing; production use requires the applicable NVIDIA subscription/licence."
+  echo "  Review https://docs.api.nvidia.com/nim/docs/product before using NIM with real end users."
+  echo "  Get API access at https://build.nvidia.com"
   ask NIM_KEY "NVIDIA API key (nvapi-...)" ""
   if [ -z "$NIM_KEY" ]; then
     warn "No NIM key — chat won't work until you add one in Settings or .env"
