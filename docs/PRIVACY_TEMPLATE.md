@@ -41,9 +41,30 @@ The operator may use the information above to:
 
 The operator must identify the applicable UK GDPR lawful basis for each purpose, such as performance of a contract, legitimate interests, consent or legal obligation, where applicable. Do not assume one basis covers every purpose.
 
-## 4. External providers and international transfers
+## 4. Data flows and external providers
 
-When enabled, Prism can send data to external services. Depending on the instance configuration, these may include:
+Self-hosting does not mean all processing stays on the operator's machine.
+Actual data flows depend on enabled features and configuration. Verify the
+deployment's provider settings and network routes before publishing a
+notice. This inventory is a starting point, not a claim that every instance
+uses every provider.
+
+| Feature / destination | Data that may leave the Prism host | Operator action |
+|---|---|---|
+| NVIDIA NIM or another model API | Prompts, selected conversation context, image attachments and other request content sent for inference | Name the exact service, account, region, retention terms and transfer safeguards. |
+| NVIDIA NIM ASR | Audio submitted for transcription and request metadata | Identify the configured endpoint and review its current data terms. |
+| Telegram | Notification text, bot commands, chat identifiers and related metadata | Disclose the bot, purpose, recipients and external retention. |
+| Package tracking provider | Tracking number and fields required to query the shipment | Identify only the provider actually configured. |
+| MCP servers and browser automation | Tool arguments, URLs, page content, screenshots, files or other data the tool can access | Inventory each server, operator, permissions, location and onward sharing. |
+| Hosting, DNS, reverse proxy, email, monitoring and backups | Network metadata, account data, logs, database or backup contents as applicable | Name actual infrastructure providers and explain their role, location and retention. |
+
+Document embeddings/RAG are designed to run locally using the configured
+embedding model, but verify any modified embedding provider or download
+path. Piper text-to-speech is local when enabled; speech recognition may
+use an external NVIDIA NIM ASR endpoint. Downloading model and voice assets
+may contact their hosting platforms even when inference is local.
+
+## 4.1 Provider and international-transfer details
 
 - **NVIDIA NIM:** prompts, conversation context and image content sent for model inference, where the operator configures NVIDIA NIM.
 - **Telegram:** notification content and chat identifiers sent when Telegram notifications or the bot are enabled.
@@ -51,7 +72,7 @@ When enabled, Prism can send data to external services. Depending on the instanc
 - **Configured MCP servers and other model providers:** information required by the tools or providers selected by the operator. MCP tools may access or transmit data according to their configuration and permissions.
 - **Hosting, email, monitoring or backup providers:** [LIST THE ACTUAL PROVIDERS AND WHAT THEY RECEIVE].
 
-The operator must check each provider's current terms, privacy documentation, retention practices, processing role and international-transfer arrangements. List the actual providers used by this deployment, their locations, and any applicable safeguards. Do not claim that data stays on the operator's server if external inference or integrations are enabled.
+The operator must check each provider's current terms, privacy documentation, retention practices, processing role and international-transfer arrangements. List only providers actually used by this deployment, their locations, and applicable safeguards. For each provider, document whether the operator acts as controller or processor, whether the provider is a processor or independent controller, sub-processors, international transfers and contractual safeguards. Check retention and model-training policies directly; do not assume prompts are never retained or used for service improvement.
 
 ## 5. Where information is stored and how long it is kept
 
