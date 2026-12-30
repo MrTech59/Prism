@@ -205,7 +205,9 @@ Prism is an independent project. It is not affiliated with, sponsored by, or end
 
 Prism's source code is licensed under the MIT License; see [LICENSE](LICENSE). Third-party dependencies, model weights, voice models, scanner tools, container images and other assets may have separate licences and terms. See the initial [third-party licence inventory](docs/THIRD_PARTY_NOTICES.md); it is not a complete SBOM or a substitute for checking the exact release's dependencies and assets.
 
-For operators preparing a hosted deployment, the repository includes [privacy notice template](docs/PRIVACY_TEMPLATE.md) and [terms of service template](docs/TERMS_TEMPLATE.md). These are uncompleted templates, not legal advice or ready-to-publish policies. Each operator must complete them to reflect its actual data flows, providers, retention periods, pricing and business arrangements before inviting users or taking payment. Self-hosted instance operators are responsible for their own legal compliance.
+For operators preparing a hosted deployment, the repository includes an optional [privacy notice template](docs/PRIVACY_TEMPLATE.md) and [hosted-service terms template](docs/HOSTED_SERVICE_TERMS_TEMPLATE.md). These templates are for operators of hosted instances; they do not impose terms on people who simply download, modify or self-host the open-source software. They are not legal advice or ready-to-publish policies. Each hosted operator must complete them to reflect its actual data flows, providers, retention periods, pricing and business arrangements before inviting users or taking payment.
+
+The [Prism project website](https://mrtech59.github.io/Prism/#privacy) is a static GitHub Pages information page, not a hosted Prism service. See its [website privacy information](https://mrtech59.github.io/Prism/#privacy) for details about the site itself.
 
 ## Security
 
