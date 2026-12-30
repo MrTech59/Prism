@@ -25,8 +25,20 @@ until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1"
     sleep 3
 done
 
-x11vnc -display :99 -forever -shared -nopw -rfbport 5900 &
+VNC_SECRET_FILE=/run/secrets/vnc-password
+if [ ! -r "$VNC_SECRET_FILE" ]; then
+    echo "ERROR: missing VNC secret; refusing unauthenticated access" >&2
+    exit 1
+fi
+VNC_PASSWORD="$(tr -d '\r\n' < "$VNC_SECRET_FILE")"
+if [[ ! "$VNC_PASSWORD" =~ ^[A-Za-z0-9]{8}$ ]]; then
+    echo "ERROR: VNC password must be exactly 8 alphanumeric characters" >&2
+    exit 1
+fi
+x11vnc -storepasswd "$VNC_PASSWORD" /tmp/prism-vnc.pass >/dev/null
+unset VNC_PASSWORD
+chmod 600 /tmp/prism-vnc.pass
+x11vnc -display :99 -localhost -forever -shared -rfbauth /tmp/prism-vnc.pass -rfbport 5900 &
 websockify --web /usr/share/novnc 6080 localhost:5900 &
-
-echo "prism-android ready — noVNC on :6080"
+echo "prism-android ready — authenticated noVNC on container port 6080"
 wait
