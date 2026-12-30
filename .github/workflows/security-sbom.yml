@@ -1,0 +1,85 @@
+name: Security, tests and SBOM
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Python tests, audit and SBOM
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install application and audit tools
+        run: |
+          python -m venv .venv
+          . .venv/bin/activate
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest pip-audit cyclonedx-bom
+      - name: Run tests
+        run: |
+          . .venv/bin/activate
+          pytest -q
+      - name: Audit Python dependencies
+        run: |
+          . .venv/bin/activate
+          pip-audit -r requirements.txt
+      - name: Generate Python CycloneDX SBOM
+        run: |
+          . .venv/bin/activate
+          cyclonedx-py environment .venv --output-format JSON --output-file sbom-python.cdx.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prism-python-sbom
+          path: sbom-python.cdx.json
+          if-no-files-found: error
+          retention-days: 90
+
+  android:
+    name: Android build, dependency audit and SBOM
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build Android app
+        run: ./gradlew --no-daemon :app:assembleDebug
+      - name: Audit Android dependencies
+        run: ./gradlew --no-daemon :app:dependencyCheckAnalyze
+      - name: Generate Android CycloneDX SBOM
+        run: ./gradlew --no-daemon cyclonedxBom
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prism-android-sbom
+          path: android/build/reports/bom.json
+          if-no-files-found: warn
+          retention-days: 90
+
+  shell:
+    name: Shell syntax checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check installer and emulator entrypoint syntax
+        run: |
+          bash -n install.sh
+          bash -n docker/prism-android/entrypoint.sh
