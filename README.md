@@ -1,6 +1,6 @@
 # Prism
 
-Self-hosted ChatGPT-style backend + web dashboard. FastAPI proxies to [NVIDIA NIM](https://build.nvidia.com) models for chat, vision, and document understanding — with a built-in chat UI, conversation history, and token auth. Includes an Android companion app (Kotlin/Compose) in `android/`.
+Self-hosted AI workspace with a ChatGPT-style web dashboard and FastAPI backend. Model inference is provided by external [NVIDIA NIM](https://build.nvidia.com) endpoints configured by the operator; Prism does not bundle or host model weights or inference. Includes conversation history, account authentication, and an Android companion app (Kotlin/Compose) in `android/`.
 
 ## Features
 
@@ -15,10 +15,10 @@ Self-hosted ChatGPT-style backend + web dashboard. FastAPI proxies to [NVIDIA NI
 - **Agent tools (MCP)** — connect any MCP server (browser automation, APIs, etc.); tool calls stream into the collapsible Thinking section
 - **Agent view** — live SSE preview of the agent's browser with click/type forwarding and a take-control mode to pause the agent and drive it yourself
 - **Code execution** — `run_code` (Python) and `run_shell` (bash) tools in a persistent `/workspace`, sandboxed in non-root, network-isolated Docker containers by default (admin-only unless explicitly opened to users); coding mode toggle in Settings → Advanced
-- **Package tracking** — `track_package` tool across 500+ carriers via lastscanned.com (free tier, optional API key), plus carrier-direct tracking links
+- **Package tracking** — optional `track_package` integration using an external tracking provider (coverage and availability depend on that provider), plus carrier-direct tracking links
 - **Security auditor** — continuous GitHub repo auditing: managed clones, Semgrep SAST + Gitleaks secrets + OSV dependency scanning in a network-isolated Docker sandbox, AI triage and bounded investigation, webhook + polling triggers, findings dashboard with status tracking, Telegram alerts
 - **Telegram bot** — notifications when agent tasks finish, plus `/status`, `/tasks`, and chat commands; scheduled tasks (daily/interval) push results to Telegram
-- **Voice** — speech-to-text input and Piper TTS read-aloud replies
+- **Voice** — speech-to-text through a configured NVIDIA NIM ASR endpoint and local Piper TTS read-aloud replies
 - **Auth** — multi-user accounts (register/login, per-user data isolation, hashed expiring sessions, login throttling, invitation-only registration option) plus an optional server-token fallback for admins (`API_TOKEN` env var, changeable in Settings → Advanced)
 - **QR device pairing** — scan a QR from the app to sign in without typing URL/credentials; admins can pair a device to any account from Settings → Users
 - **QR login approval (Prism Defender)** — Steam Guard-style web sign-in: the login page shows a QR, you approve it in the Android app's Defender screen, and the browser session is issued — no password on shared machines
@@ -63,12 +63,7 @@ git clone https://github.com/MrTech59/Prism.git && cd Prism
 ./install.sh --update         # backup .env + database, pull latest + reinstall deps
 ```
 
-The installer creates a venv, installs deps, writes `.env` (auto-generates a
-strong random dashboard token if you skip it), downloads the Piper voice
-model, seeds secure defaults (Docker execution, no network, coding tools
-off), and optionally installs a hardened `prism` systemd service running as
-the unprivileged `prism` user. The password/token is written to `.env` and
-is not printed to the terminal.
+The installer creates a virtual environment, installs Python dependencies, writes `.env` (including a generated random legacy dashboard token when needed), downloads the Piper voice model, seeds secure defaults (Docker execution, no network, coding tools off), and can install a systemd service running as the unprivileged `prism` user. Installation time depends on network speed, model downloads, host resources and optional components. The generated credentials are written to `.env`; protect that file and do not commit it.
 
 Optional extras (both default to no, `--yes` skips them): the installer
 can deploy the **Android emulator** container (`docker/prism-android`)
@@ -201,13 +196,13 @@ hostname.
 
 ## Project independence and legal information
 
-Prism is an independent project. It is not affiliated with, sponsored by, or endorsed by OpenAI, NVIDIA, Google, or any other third-party provider. Third-party product names and trademarks belong to their respective owners. References to integrations identify compatibility only and do not imply endorsement.
+Prism is an independent, community-developed project. It is not affiliated with, sponsored by, or endorsed by OpenAI, NVIDIA, Google, or any other third-party provider. Third-party product names and trademarks belong to their respective owners. References to integrations identify compatibility only and do not imply endorsement. Prism's use of a provider API does not imply that the provider has reviewed, approved or supports Prism.
 
 Prism's source code is licensed under the MIT License; see [LICENSE](LICENSE). Third-party dependencies, model weights, voice models, scanner tools, container images and other assets may have separate licences and terms. See the initial [third-party licence inventory](docs/THIRD_PARTY_NOTICES.md); it is not a complete SBOM or a substitute for checking the exact release's dependencies and assets.
 
 For operators preparing a hosted deployment, the repository includes an optional [privacy notice template](docs/PRIVACY_TEMPLATE.md) and [hosted-service terms template](docs/HOSTED_SERVICE_TERMS_TEMPLATE.md). These templates are for operators of hosted instances; they do not impose terms on people who simply download, modify or self-host the open-source software. They are not legal advice or ready-to-publish policies. Each hosted operator must complete them to reflect its actual data flows, providers, retention periods, pricing and business arrangements before inviting users or taking payment.
 
-The [Prism project website](https://mrtech59.github.io/Prism/#privacy) is a static GitHub Pages information page, not a hosted Prism service. See its [website privacy information](https://mrtech59.github.io/Prism/#privacy) for details about the site itself.
+NVIDIA NIM and other external services have their own eligibility rules, usage limits, pricing, data-handling terms and acceptable-use policies. Operators must review the current terms directly with each provider before deploying Prism, especially for commercial or public-facing use. Prism does not grant rights to third-party APIs, models, model weights or services.
 
 ## Security
 
