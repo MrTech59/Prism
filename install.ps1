@@ -94,7 +94,9 @@ $EnvFile = Join-Path $SrcDir '.env'
 if (-not (Test-Path $EnvFile)) {
   Say "Configuring Prism"
   Write-Host ""
-  Write-Host "  Get a free NVIDIA NIM key at https://build.nvidia.com"
+  Write-Host "  NVIDIA Developer Program API access is for prototyping and testing; production use requires the applicable NVIDIA subscription/licence."
+  Write-Host "  Review https://docs.api.nvidia.com/nim/docs/product before serving real users."
+  Write-Host "  Get API access at https://build.nvidia.com"
   $NimKey  = Ask 'NVIDIA API key (nvapi-...)' ''
   if (-not $NimKey) { Warn 'No NIM key - chat will not work until you add one in Settings or .env' }
   $bytes = New-Object byte[] 18; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
