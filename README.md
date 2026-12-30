@@ -199,6 +199,14 @@ button is disabled by default. For HTTPS put it behind nginx/caddy and set
 `CORS_ALLOWED_ORIGINS` and (optionally) `ALLOWED_HOSTS` for your public
 hostname.
 
+## Project independence and legal information
+
+Prism is an independent project. It is not affiliated with, sponsored by, or endorsed by OpenAI, NVIDIA, Google, or any other third-party provider. Third-party product names and trademarks belong to their respective owners. References to integrations identify compatibility only and do not imply endorsement.
+
+Prism's source code is licensed under the MIT License; see [LICENSE](LICENSE). Third-party dependencies, model weights, voice models, scanner tools, container images and other assets may have separate licences and terms. See the initial [third-party licence inventory](docs/THIRD_PARTY_NOTICES.md); it is not a complete SBOM or a substitute for checking the exact release's dependencies and assets.
+
+For operators preparing a hosted deployment, the repository includes [privacy notice template](docs/PRIVACY_TEMPLATE.md) and [terms of service template](docs/TERMS_TEMPLATE.md). These are uncompleted templates, not legal advice or ready-to-publish policies. Each operator must complete them to reflect its actual data flows, providers, retention periods, pricing and business arrangements before inviting users or taking payment. Self-hosted instance operators are responsible for their own legal compliance.
+
 ## Security
 
 See [docs/security.md](docs/security.md) for the full security model, audit
