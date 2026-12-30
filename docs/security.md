@@ -232,15 +232,36 @@ before exposing Prism to untrusted networks.
   installers set `invite`.
 - Web self-update is off by default; use `install.sh --update`.
 
+## Android emulator access
+
+The optional prism-android container exposes noVNC on TCP 6080. The
+installer generates an eight-character alphanumeric VNC password and
+stores it in a mode-0600 file on the Docker host; the container receives
+that file read-only at /run/secrets/vnc-password. The entrypoint refuses
+to start without a valid secret and configures x11vnc with VNC
+authentication. The VNC server itself listens only on container loopback.
+
+The installer defaults the published host binding to 127.0.0.1. For a
+remote Docker host, choose a private interface and apply host firewall
+rules allowing TCP 6080 only from the Prism server and trusted
+administrators. Prefer an SSH tunnel or authenticated TLS reverse proxy
+for access across untrusted networks. VNC's legacy password protocol is
+limited to eight characters and is not strong internet-facing
+authentication. Do not publish this port directly to the public internet.
+
 ## Known residual risks / operational notes
 
 - The Docker host SSH account (and any account in the Docker group) is
   effectively host-privileged. Use a dedicated non-root Docker account
   with restricted SSH keys and do not expose SSH credentials to users.
-- Android emulator container (`prism-android`) runs an emulator with KVM
-  and an unauthenticated noVNC port on its host. Keep it on a trusted
-  network/firewall; the Prism noVNC proxy itself is token-gated and
-  admin-only.
+- Android emulator container (`prism-android`) requires an eight-character
+  VNC password supplied through a read-only Docker secret-file mount.
+  x11vnc listens only on container loopback; noVNC is published on the
+  selected host IPv4 address (installer default: 127.0.0.1). VNC's legacy
+  authentication is not a substitute for a firewall or encrypted transport.
+  Prefer loopback plus an SSH tunnel; if binding to a private interface,
+  restrict TCP 6080 to the Prism host and trusted administrators. Never
+  expose it directly to the public internet.
 - MCP OAuth access/refresh tokens and server env/headers are stored in
   the SQLite database. Protect database files (`data/`, mode 700 in the
   systemd install) and backups.
