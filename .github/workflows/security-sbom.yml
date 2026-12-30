@@ -31,22 +31,22 @@ jobs:
       - name: Install application and audit tools
         run: |
           python -m venv .venv
-          . .venv/bin/activate
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt pytest pytest-asyncio pip-audit cyclonedx-bom
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/pip install -r requirements.txt
+          python -m venv .ci-venv
+          .ci-venv/bin/python -m pip install --upgrade pip
+          .ci-venv/bin/pip install pytest pytest-asyncio pip-audit cyclonedx-bom
       - name: Run tests
         run: |
-          . .venv/bin/activate
-          pytest -q
+          APP_SITE_PACKAGES="$(.venv/bin/python -c 'import site; print(site.getsitepackages()[0])')"
+          PYTHONPATH="$GITHUB_WORKSPACE:$APP_SITE_PACKAGES" .ci-venv/bin/pytest -q
       - name: Audit Python dependencies
         run: |
-          . .venv/bin/activate
-          pip-audit -r requirements.txt
+          .ci-venv/bin/pip-audit -r requirements.txt
       - name: Generate Python CycloneDX SBOM
         if: always()
         run: |
-          . .venv/bin/activate
-          cyclonedx-py environment .venv --output-format JSON --output-file sbom-python.cdx.json
+          .ci-venv/bin/cyclonedx-py environment .venv --output-format JSON --output-file sbom-python.cdx.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
