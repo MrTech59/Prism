@@ -6,7 +6,7 @@ Self-hosted AI workspace with a ChatGPT-style web dashboard and FastAPI backend.
 
 - **Streaming chat** — SSE token-by-token responses via `POST /chat/completions`
 - **Model routing** — fast text model by default, vision model auto-selected for image messages
-- **Reasoning support** — chain-of-thought streams as separate `reasoning` events; collapsible "Thinking" UI
+- **Reasoning/status display** — model-provided reasoning or status events can be shown separately from answer text in a collapsible "Thinking" UI; availability and content depend on the selected model
 - **Markdown rendering** — bold, italic, code, headers, lists, tables, links
 - **Attachments** — images (png/jpg/webp/gif) sent as vision input; text files & PDFs extracted into context (10 MB cap)
 - **Conversations** — persistent history in SQLite, auto-titled, rename/delete supported
@@ -34,11 +34,11 @@ Self-hosted AI workspace with a ChatGPT-style web dashboard and FastAPI backend.
 
 | Role | Default model | Notes |
 |---|---|---|
-| Primary chat | `nvidia/nemotron-3-ultra-550b-a55b` | ~1s first token |
-| Secondary | `moonshotai/kimi-k3.1-pro` | deep reasoning, slow (~30–150s) |
-| Vision | `moonshotai/kimi-k3.1-pro` | auto-used when images present |
+| Primary chat | `nvidia/nemotron-3-ultra-550b-a55b` | Default in `.env.example`; availability depends on NVIDIA NIM |
+| Secondary | `mistralai/mistral-large-4-1t-a52b` | Default secondary model in `.env.example` |
+| Vision | `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | Default vision model in `.env.example`; auto-used when images are present |
 
-Any NIM model ID can be passed per-request via the `model` field.
+Defaults are examples and may need changing to models available to your NVIDIA NIM account. Any supported NIM model ID can be passed per-request via the `model` field.
 
 ## Quick start
 
