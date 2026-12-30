@@ -66,7 +66,7 @@ jobs:
           distribution: temurin
           java-version: "17"
           cache: gradle
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
       - name: Build Android app
         run: bash ./gradlew --no-daemon :app:assembleDebug
       - name: Audit Android dependencies
