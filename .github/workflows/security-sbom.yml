@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: prism-security-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   python:
     name: Python tests, audit and SBOM
