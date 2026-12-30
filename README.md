@@ -63,7 +63,9 @@ git clone https://github.com/MrTech59/Prism.git && cd Prism
 ./install.sh --update         # backup .env + database, pull latest + reinstall deps
 ```
 
-The installer creates a virtual environment, installs Python dependencies, writes `.env` (including a generated random legacy dashboard token when needed), downloads the Piper voice model, seeds secure defaults (Docker execution, no network, coding tools off), and can install a systemd service running as the unprivileged `prism` user. Installation time depends on network speed, model downloads, host resources and optional components. The generated credentials are written to `.env`; protect that file and do not commit it.
+The installer creates a virtual environment, installs Python dependencies, writes .env (including a generated random legacy dashboard token when needed), downloads the Piper voice model, seeds secure defaults (Docker execution, no network, coding tools off), and can install a systemd service running as the unprivileged prism user. Installation time depends on network speed, model downloads, host resources and optional components. Protect .env and never commit it.
+
+**NVIDIA NIM eligibility:** Free NVIDIA Developer Program/API Catalog access is intended for prototyping, research, development and testing. NVIDIA's hosted API trial terms restrict trial access to evaluation and require a separate subscription for production use. NVIDIA's NIM FAQ says production deployments require NVIDIA AI Enterprise. Exact entitlements vary between hosted API services, downloadable NIM microservices, NIM/NIM Certified offerings and separate product agreements. Before serving real end users or using NIM commercially, check the current terms for the exact service and model and obtain the required subscription or licence. A free API key alone is not production-use permission. See [NVIDIA's NIM FAQ](https://docs.api.nvidia.com/nim/docs/product), [NVIDIA API Trial Terms](https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf), and [NVIDIA Technology Access Terms](https://developer.nvidia.com/legal/terms).
 
 Optional extras (both default to no, `--yes` skips them): the installer
 can deploy the **Android emulator** container (`docker/prism-android`)
@@ -88,10 +90,11 @@ administrator (registration is invite-only in the shipped `.env.example`;
 configure `AUTH_REGISTRATION_MODE=open|invite|closed`). Legacy clients can
 log in with `API_TOKEN` if set.
 
-> **Security:** Phase 1 hardening changes several defaults. Read
-> [docs/security.md](docs/security.md) before upgrading an existing
-> deployment, especially if you used local code execution, open
-> registration, or browser MCP `?token=` URLs.
+> **Security:** Read [docs/security.md](docs/security.md) and
+> [SECURITY.md](SECURITY.md) before exposing Prism to untrusted networks.
+> The optional Android emulator uses VNC authentication and binds to a
+> selected host interface; keep it on loopback or a firewalled private
+> network and use an SSH tunnel for remote access where possible.
 
 ### Configuration (`.env`)
 
@@ -192,7 +195,8 @@ directories, and installs a systemd unit with `NoNewPrivileges`,
 Keep host updates privileged (`sudo ./install.sh --update`); the web update
 button is disabled by default. For HTTPS put it behind nginx/caddy and set
 `CORS_ALLOWED_ORIGINS` and (optionally) `ALLOWED_HOSTS` for your public
-hostname.
+hostname. Follow [docs/deployment-backups.md](docs/deployment-backups.md)
+for firewall, secrets, backup and restore guidance.
 
 ## Project independence and legal information
 
@@ -206,8 +210,11 @@ NVIDIA NIM and other external services have their own eligibility rules, usage l
 
 ## Security
 
-See [docs/security.md](docs/security.md) for the full security model, audit
-findings, migration steps, and deployment recommendations:
+See [SECURITY.md](SECURITY.md) for vulnerability reporting,
+[docs/security.md](docs/security.md) for the security model, and
+[docs/deployment-backups.md](docs/deployment-backups.md) for deployment
+and backup guidance. CI generates Python and Android CycloneDX SBOM artifacts
+and runs dependency audits:
 
 - code execution is Docker-isolated by default (non-root user, no network,
   dropped capabilities, memory/CPU/PID limits, no Docker socket); local
