@@ -35,10 +35,10 @@
     <div class="hero-copy">
       <p class="eyebrow">Self-hosted · FastAPI · NVIDIA NIM</p>
       <h1>Your own AI chat server,<br>with <span class="grad">agents that can act.</span></h1>
-      <p class="lede">Prism is a ChatGPT-style backend and dashboard you run yourself. Streaming chat, vision, voice, persistent memory — plus MCP tools that let the model browse the web, run code, track packages, and drive a live Android emulator you can watch and take over.</p>
+      <p class="lede">Prism is a self-hosted AI workspace with streaming chat, vision, voice, persistent memory and configurable agent tools. It connects to external model APIs; optional MCP integrations can enable browser automation, code execution, package tracking and Android emulator control.</p>
       <div class="cta-row">
         <a class="btn primary" href="https://github.com/MrTech59/Prism" target="_blank" rel="noopener">View on GitHub</a>
-        <a class="btn ghost" href="#quickstart">Self-host in 5 min</a>
+        <a class="btn ghost" href="#quickstart">Self-host with one command</a>
         <a class="btn ghost" href="https://github.com/MrTech59/Prism/releases/latest" target="_blank" rel="noopener">📱 Android app</a>
       </div>
       <ul class="ticks">
@@ -78,17 +78,17 @@
 <section id="features">
   <div class="wrap">
     <h2>Not just chat. <span class="grad">An agent platform.</span></h2>
-    <p class="sub">Everything below ships in the box — no plugins to hunt down.</p>
+    <p class="sub">Core features are included; model inference and optional integrations use services you configure.</p>
     <div class="grid">
       <div class="card"><div class="ic">💬</div><h3>Streaming chat</h3><p>SSE token-by-token responses, reasoning streams, markdown, tables, and code — the UI you already know, on your server.</p></div>
       <div class="card"><div class="ic">🧠</div><h3>Adaptive memory</h3><p>The assistant remembers facts about you across chats and injects them when relevant. Inspect and edit everything in Settings.</p></div>
       <div class="card"><div class="ic">🔌</div><h3>MCP agent tools</h3><p>Connect any MCP server — browser automation, Docker, Proxmox, APIs. Tool calls stream live into the Thinking panel.</p></div>
-      <div class="card"><div class="ic">🌐</div><h3>Browser automation</h3><p>A bundled Playwright browser MCP gives the model 30 <code>browser_*</code> tools — navigate, click, fill forms, screenshot — self-contained, no external service.</p></div>
-      <div class="card"><div class="ic">📱</div><h3>Android agent view</h3><p>Watch a live Android emulator the agent drives. See its screen in real time, take over control, or monitor via screencap. The companion app gets theme toggle and share-to-Prism.</p></div>
+      <div class="card"><div class="ic">🌐</div><h3>Browser automation</h3><p>An optional Playwright-based browser MCP integration provides browser tools for navigation, clicking, form filling and screenshots. It runs separately and must be configured and secured by the operator.</p></div>
+      <div class="card"><div class="ic">📱</div><h3>Android agent view</h3><p>With the optional Android emulator component configured, watch the agent interact with an Android device, view its screen and take over control. The companion app also supports theme selection and share-to-Prism.</p></div>
       <div class="card"><div class="ic">⚡</div><h3>Code execution</h3><p><code>run_code</code> and <code>run_shell</code> tools in a persistent workspace — locally or in Docker on a remote host, behind a coding-mode toggle.</p></div>
-      <div class="card"><div class="ic">🎙️</div><h3>Voice in &amp; out</h3><p>Speech-to-text input and Piper TTS read-aloud replies, fully local.</p></div>
-      <div class="card"><div class="ic">📦</div><h3>Package tracking</h3><p>Ask "where's my package" — 500+ carriers via a built-in tracking tool with direct carrier links.</p></div>
-      <div class="card"><div class="ic">🛡️</div><h3>Security auditor</h3><p>Continuous GitHub repo scanning: Semgrep SAST (custom rule packs), Gitleaks secrets, OSV dependencies — sandboxed, AI-triaged, auto-webhooks, SARIF export, Telegram alerts.</p></div>
+      <div class="card"><div class="ic">🎙️</div><h3>Voice in &amp; out</h3><p>Speech-to-text via a configured NVIDIA NIM ASR endpoint and local Piper TTS read-aloud replies.</p></div>
+      <div class="card"><div class="ic">📦</div><h3>Package tracking</h3><p>Optional package tracking through an external tracking provider, with direct carrier links. Coverage and availability depend on the provider.</p></div>
+      <div class="card"><div class="ic">🛡️</div><h3>Security auditor</h3><p>GitHub repository scanning using Semgrep, Gitleaks and OSV-Scanner in a Docker isolation configuration, with AI-assisted triage, webhook or polling triggers, SARIF export and optional Telegram alerts. Operators must configure and maintain the scanner environment.</p></div>
       <div class="card"><div class="ic">👥</div><h3>Multi-user</h3><p>Accounts with per-user data isolation, admin dashboard, projects, and a token fallback for scripts.</p></div>
       <div class="card"><div class="ic">🔐</div><h3>QR sign-in &amp; Defender</h3><p>Steam Guard-style login approval — the web login page shows a QR, you approve it on your phone's Prism Defender screen, and the browser signs in as your account. Admins can also pair devices to any user via QR — no passwords needed.</p></div>
       <div class="card"><div class="ic">📲</div><h3>Android companion</h3><p>Full chat app with a bottom taskbar (Chats · Defender · Alerts · Settings), push-style notifications, voice in/out, share-to-Prism, LAN auto-discovery, and QR pairing. Dark/light theme included.</p></div>
@@ -98,7 +98,7 @@
       <div class="card"><div class="ic">🎭</div><h3>Prompt personas</h3><p>Reusable system prompts you assign per chat — code reviewer, writing assistant, anything. Global or private to your account.</p></div>
       <div class="card"><div class="ic">📤</div><h3>Export &amp; usage</h3><p>Download any conversation as Markdown, and track token spend globally or per-chat.</p></div>
       <div class="card"><div class="ic">📁</div><h3>Projects</h3><p>Group conversations into folders in the sidebar — share projects with other users or keep them private.</p></div>
-      <div class="card"><div class="ic">🧩</div><h3>Reasoning &amp; tool calls</h3><p>Chain-of-thought streams into a collapsible Thinking panel alongside live MCP tool calls — you see exactly what the agent is doing.</p></div>
+      <div class="card"><div class="ic">🧩</div><h3>Reasoning &amp; tool calls</h3><p>Model-provided reasoning or status events and MCP tool activity can appear in a collapsible Thinking panel, depending on the selected model and integration.</p></div>
       <div class="card"><div class="ic">✈️</div><h3>Telegram bot</h3><p>Task results, status checks, and chat commands right in Telegram — plus scheduled tasks that push to your phone.</p></div>
       <div class="card"><div class="ic">🔍</div><h3>Full-text search</h3><p>Search across all message content, not just titles — results jump straight to the matching message.</p></div>
     </div>
@@ -146,8 +146,8 @@
 
 <section id="quickstart">
   <div class="wrap">
-    <h2>Self-host in five minutes</h2>
-    <p class="sub">Debian/Ubuntu (including Proxmox LXC) or Windows — one command.</p>
+    <h2>Self-host with one command</h2>
+    <p class="sub">Debian/Ubuntu (including Proxmox LXC) or Windows. Installation time varies with downloads, network speed and optional components.</p>
     <div class="codeblock">
       <div class="cb-tab">Linux / WSL</div>
       <pre><code>curl -fsSL https://raw.githubusercontent.com/MrTech59/Prism/main/install.sh | bash -s -- --service</code></pre>
@@ -157,8 +157,8 @@
       <pre><code>irm https://raw.githubusercontent.com/MrTech59/Prism/main/install.ps1 | iex</code></pre>
     </div>
     <p class="hint">Or clone and run <code>./install.sh --service</code> — it prompts for your NVIDIA NIM key, sets up auth, downloads the Piper voice model, and installs a hardened systemd service under a dedicated unprivileged account. Optional extras (Android emulator, browser MCP) are opt-in.</p>
-    <p class="hint">Security defaults: isolated Docker code execution, admin-only MCP configuration with per-user permissions, invite-only registration, hashed expiring sessions, and SSRF/upload validation. See <a href="https://github.com/MrTech59/Prism/blob/main/docs/security.md"><code>docs/security.md</code></a> for the full security model and migration notes.</p>
-    <p class="hint">Then open <code>https://&lt;your-server&gt;</code>, create an account, and chat. The Android APK builds from <code>android/</code> with Gradle.</p>
+    <p class="hint">Security controls include Docker-isolated code execution by default, administrator-managed MCP permissions, invite-only registration on fresh installs, hashed expiring sessions, and request, upload and SSRF checks. These controls do not replace secure configuration, updates, HTTPS, host hardening or an independent security review. See <a href="https://github.com/MrTech59/Prism/blob/main/docs/security.md"><code>docs/security.md</code></a> for the full security model and migration notes.</p>
+    <p class="hint">Then open your configured server address, create an account, and chat. Put the service behind HTTPS before exposing it beyond a trusted local network. The Android APK can be built from <code>android/</code> with Gradle.</p>
     <p class="hint">📱 <a href="https://github.com/MrTech59/Prism/releases/latest" target="_blank" rel="noopener"><b>Download the Android app</b></a> — install the APK on your phone, point it at your server, sign in. Theme toggle, share-to-Prism, and task notifications included.</p>
   </div>
 </section>
